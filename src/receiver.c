@@ -686,6 +686,48 @@ static int av_message(rtaa_receiver *r, rtaa_role role, uint16_t message, const 
     }
     return RTAA_ENOTSUP;
 }
+/* Titles come from third-party players. Shorten a long one instead of ending the session. */
+static int media_metadata(rtaa_media_metadata *out, const uint8_t *data, size_t size)
+{
+    _Static_assert(sizeof(out->title) == sizeof(out->artist) &&
+                       sizeof(out->title) == sizeof(out->album),
+                   "one text limit");
+    char * const texts[] = { out->title, out->artist, out->album };
+    bool * const present[] = { &out->has_title, &out->has_artist, &out->has_album };
+    const size_t limit = sizeof(out->title) - 1;
+    pb_istream_t in = pb_istream_from_buffer(data, size), text;
+    pb_wire_type_t wire;
+    uint32_t tag;
+    bool eof;
+    while (pb_decode_tag(&in, &wire, &tag, &eof))
+    {
+        if (tag > 3)
+        {
+            if (!pb_skip_field(&in, wire))
+                return RTAA_EPROTO;
+            continue;
+        }
+        if (wire != PB_WT_STRING || !pb_make_string_substream(&in, &text))
+            return RTAA_EPROTO;
+        char *value = texts[tag - 1];
+        size_t end = text.bytes_left;
+        bool too_long = end > limit;
+        if (!pb_read(&text, (pb_byte_t *)value, too_long ? limit + 1 : end))
+            return RTAA_EPROTO;
+        if (too_long)
+        {
+            /* value[end] is the first byte left out. Do not split a UTF-8 character. */
+            end = limit;
+            while (end && ((uint8_t)value[end] & 0xc0) == 0x80)
+                --end;
+        }
+        value[end] = 0;
+        *present[tag - 1] = true;
+        if (!pb_close_string_substream(&in, &text))
+            return RTAA_EPROTO;
+    }
+    return eof ? RTAA_OK : RTAA_EPROTO;
+}
 static int service_message(rtaa_receiver *r, rtaa_role role, uint16_t message, const uint8_t *p,
                            size_t n)
 {
@@ -723,17 +765,10 @@ static int service_message(rtaa_receiver *r, rtaa_role role, uint16_t message, c
     }
     if (role == RTAA_MEDIA_INFO && message == 0x8003)
     {
-        aap_MediaMetadata v = aap_MediaMetadata_init_zero;
-        int rc = decode(aap_MediaMetadata_fields, &v, p, n);
+        rtaa_media_metadata out = { 0 };
+        int rc = media_metadata(&out, p, n);
         if (rc)
             return rc;
-        rtaa_media_metadata out = { 0 };
-        out.has_title = v.has_title;
-        out.has_artist = v.has_artist;
-        out.has_album = v.has_album;
-        copy_string(out.title, v.title);
-        copy_string(out.artist, v.artist);
-        copy_string(out.album, v.album);
         return r->c.sink.media_metadata(r->c.sink.ctx, &out);
     }
     if (role == RTAA_INPUT && message == 0x8002)

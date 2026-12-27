@@ -21,8 +21,9 @@ claims, not interoperability acceptance for this SDK.
 - Phone-to-HU `0x8003`: optional title, artist and album, including present empty
   strings. Album-art field 4 is skipped; fields 5..7 have uncertain semantics
   and are also skipped. Field 6 is **not** presented as duration.
-- Strings are bounded to 255 bytes plus NUL. Longer messages fail decoding;
-  no silent truncation is performed. Unknown fields must still have valid
+- Strings are bounded to 255 bytes plus NUL. A longer title, artist or album is
+  shortened at a UTF-8 character boundary, because players choose these texts.
+  A longer source application name fails decoding. Unknown fields must still have valid
   protobuf framing and fit the configured channel reassembly capacity.
 - `0x8002` is a separate HU-to-phone cluster interaction, not a general playback
   command, and is unimplemented. Play/pause/next require the existing input

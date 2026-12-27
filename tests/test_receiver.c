@@ -1634,6 +1634,13 @@ static void test_media_info(fixture *f)
     memset(v.title, 'x', sizeof(v.title) - 1);
     assert(!send_proto(f, r, 155, 0x8003, aap_MediaMetadata_fields, &v));
     assert(strlen(f->metadata.title) == 255 && !f->metadata.has_artist);
+    /* A longer title is shortened between UTF-8 characters. Later fields still count. */
+    uint8_t oversized[3 + 300 + 4] = { 0x0a, 0xac, 2 };
+    memset(oversized + 3, 'z', 300);
+    memcpy(oversized + 3 + 253, "\xe2\x82\xac", 3); /* Bytes 253 to 255. */
+    memcpy(oversized + 3 + 300, "\x12\x02OK", 4);
+    assert(!send_message(f, r, 155, 0x8003, oversized, sizeof(oversized)));
+    assert(strlen(f->metadata.title) == 253 && !strcmp(f->metadata.artist, "OK"));
     assert(!rtaa_receiver_close_channel(r, RTAA_MEDIA_INFO));
     drain(f);
     assert(f->info_resets == 1 && !f->metadata.has_title);
@@ -1653,8 +1660,7 @@ static void test_media_info(fixture *f)
      * must fail before application delivery. */
     const uint8_t invalid_state[] = { 8, 5 };
     const uint8_t truncated[] = { 0x22, 4, 1 };
-    uint8_t oversized[259] = { 0x0a, 0x80, 2 };
-    memset(oversized + 3, 'z', 256);
+    const uint8_t short_title[] = { 0x0a, 4, 'a', 'b' };
     for (unsigned i = 0; i < 5; ++i)
     {
         r = create_media_info(f);
@@ -1663,7 +1669,7 @@ static void test_media_info(fixture *f)
             open_channel(f, r, 155);
         int rc = i == 0   ? send_message(f, r, 155, 0x8001, invalid_state, sizeof(invalid_state))
                  : i == 1 ? send_message(f, r, 155, 0x8003, truncated, sizeof(truncated))
-                 : i == 2 ? send_message(f, r, 155, 0x8003, oversized, sizeof(oversized))
+                 : i == 2 ? send_message(f, r, 155, 0x8003, short_title, sizeof(short_title))
                           : send_message(f, r, 155, 0x8002, NULL, 0);
         assert(rc == (i < 3 ? RTAA_EPROTO : i == 3 ? RTAA_ENOTSUP
                                                    : RTAA_ESTATE));
