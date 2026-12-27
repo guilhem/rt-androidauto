@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /** @file tls.h
- * @brief Nonblocking TLS 1.2 client backed by mbedTLS 2.28.x.
+ * @brief Nonblocking TLS 1.2 client with a build-time choice of Mbed TLS or BearSSL.
  *
  * Serialize operations on each session. Callbacks must not reenter it.
  * The caller retains ownership of all I/O buffers. No fallback credentials
@@ -40,11 +40,12 @@ typedef enum
 } rtaa_tls_trust_policy;
 /** @brief Self-contained handshake snapshot. Peer fields remain zeroed if no
      * certificate is available. Validity timestamps use UTC (YYYY-MM-DDThh:mm:ssZ).
+ * BearSSL reports the organization when available in place of each full name.
      */
 typedef struct
 {
-    int error_code;          /**< Last recorded mbedTLS handshake error, or zero. */
-    uint32_t verify_flags;   /**< X.509 verification flags, or UINT32_MAX if unavailable. */
+    int error_code;          /**< Last native TLS error, or zero. */
+    uint32_t verify_flags;   /**< Backend-specific verification result, or UINT32_MAX if unavailable. */
     bool handshake_complete; /**< Handshake succeeded, even if later I/O failed. */
     char tls_version[16];
     char cipher_suite[64];
@@ -75,6 +76,9 @@ void rtaa_secure_clear(void *data, size_t size);
      * but only the encoded bytes for DER. Supply a matching unencrypted private
      * key. Credential buffers and hostname are borrowed during creation only.
      * Keep callbacks and their contexts valid through destruction.
+     *
+     * BearSSL accepts one RSA identity, one CA and individual DER objects of
+     * up to 8192 bytes. CA modes require a working UTC clock.
      *
      * RTAA_TLS_CA_HOSTNAME normally requires a CA, a nonempty hostname and no
      * fingerprint callback. For legacy configurations only, supplying the callback

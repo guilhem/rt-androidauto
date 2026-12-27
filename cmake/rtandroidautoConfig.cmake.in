@@ -6,9 +6,7 @@ if(NOT "@RTAA_MBEDTLS_PACKAGE@" STREQUAL "")
   find_dependency(@RTAA_MBEDTLS_PACKAGE@ CONFIG)
 endif()
 include("${CMAKE_CURRENT_LIST_DIR}/rtandroidautoTargets.cmake")
-if(@bundled_tls@)
-  foreach(lib mbedtls mbedx509 mbedcrypto)
-    set_property(TARGET rtandroidauto::core APPEND PROPERTY INTERFACE_LINK_LIBRARIES
-      "${CMAKE_CURRENT_LIST_DIR}/../../librtaa_${lib}.a")
-  endforeach()
-endif()
+foreach(lib @bundled_tls@)
+  set_property(TARGET rtandroidauto::core APPEND PROPERTY INTERFACE_LINK_LIBRARIES
+    "${CMAKE_CURRENT_LIST_DIR}/../../@CMAKE_STATIC_LIBRARY_PREFIX@rtaa_${lib}@CMAKE_STATIC_LIBRARY_SUFFIX@")
+endforeach()

@@ -25,10 +25,10 @@ SDK 支持有界重连、按键重复与长按，以及最多五个并发触点�
 
 ## 构建与验证
 
-准备 CMake 3.20+、C11 编译器和本地 mbedTLS 2.28.9 源码目录。构建过程不会联网下载依赖。
+准备 CMake 3.20+、C11 编译器和本地 mbedTLS 2.28.10 源码目录。构建过程不会联网下载依赖。
 
 ```sh
-cmake -S . -B build -DRTAA_MBEDTLS_SOURCE=/path/to/mbedtls-2.28.9 -DCMAKE_BUILD_TYPE=Debug
+cmake -S . -B build -DRTAA_MBEDTLS_SOURCE=/path/to/mbedtls-2.28.10 -DCMAKE_BUILD_TYPE=Debug
 cmake --build build -j4
 ctest --test-dir build --output-on-failure
 ```

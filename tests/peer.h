@@ -6,8 +6,12 @@
 #include <mbedtls/ssl.h>
 #include <mbedtls/entropy.h>
 #include <mbedtls/ctr_drbg.h>
-#include <mbedtls/certs.h>
 #include <mbedtls/sha256.h>
+#include <mbedtls/version.h>
+#if defined(MBEDTLS_USE_PSA_CRYPTO)
+#include <psa/crypto.h>
+#endif
+#include "peer_certs.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,7 +19,7 @@ typedef struct
 {
     mbedtls_ssl_context ssl;
     mbedtls_ssl_config conf;
-    mbedtls_x509_crt cert;
+    mbedtls_x509_crt cert, ca;
     mbedtls_pk_context key;
     mbedtls_entropy_context entropy;
     mbedtls_ctr_drbg_context rng;
@@ -55,21 +59,37 @@ static void peer_init(peer *s)
     mbedtls_ssl_init(&s->ssl);
     mbedtls_ssl_config_init(&s->conf);
     mbedtls_x509_crt_init(&s->cert);
+    mbedtls_x509_crt_init(&s->ca);
     mbedtls_pk_init(&s->key);
     mbedtls_entropy_init(&s->entropy);
     mbedtls_ctr_drbg_init(&s->rng);
+#if defined(MBEDTLS_USE_PSA_CRYPTO)
+    assert(psa_crypto_init() == PSA_SUCCESS);
+#endif
     assert(!mbedtls_ctr_drbg_seed(&s->rng, mbedtls_entropy_func, &s->entropy,
                                   (const uint8_t *)"rtaa-test", 9));
-    assert(!mbedtls_x509_crt_parse(&s->cert, (const uint8_t *)mbedtls_test_srv_crt_rsa_sha256_pem,
-                                   mbedtls_test_srv_crt_rsa_sha256_pem_len));
-    assert(!mbedtls_pk_parse_key(&s->key, (const uint8_t *)mbedtls_test_srv_key_rsa_pem,
-                                 mbedtls_test_srv_key_rsa_pem_len, NULL, 0));
-    assert(!mbedtls_sha256_ret(s->cert.raw.p, s->cert.raw.len, s->hash, 0));
+    assert(!mbedtls_x509_crt_parse(&s->cert, (const uint8_t *)test_server_pem,
+                                   sizeof(test_server_pem)));
+    assert(!mbedtls_x509_crt_parse(&s->ca, (const uint8_t *)test_ca_pem, sizeof(test_ca_pem)));
     assert(!mbedtls_ssl_config_defaults(&s->conf, MBEDTLS_SSL_IS_SERVER,
                                         MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT));
+#if MBEDTLS_VERSION_MAJOR >= 3
+    assert(!mbedtls_pk_parse_key(&s->key, (const uint8_t *)test_server_key,
+                                 sizeof(test_server_key), NULL, 0, mbedtls_ctr_drbg_random,
+                                 &s->rng));
+    assert(!mbedtls_sha256(s->cert.raw.p, s->cert.raw.len, s->hash, 0));
+    mbedtls_ssl_conf_min_tls_version(&s->conf, MBEDTLS_SSL_VERSION_TLS1_2);
+    mbedtls_ssl_conf_max_tls_version(&s->conf, MBEDTLS_SSL_VERSION_TLS1_2);
+#else
+    assert(!mbedtls_pk_parse_key(&s->key, (const uint8_t *)test_server_key,
+                                 sizeof(test_server_key), NULL, 0));
+    assert(!mbedtls_sha256_ret(s->cert.raw.p, s->cert.raw.len, s->hash, 0));
     mbedtls_ssl_conf_min_version(&s->conf, 3, 3);
     mbedtls_ssl_conf_max_version(&s->conf, 3, 3);
-    mbedtls_ssl_conf_authmode(&s->conf, MBEDTLS_SSL_VERIFY_NONE);
+#endif
+    /* mTLS: every successful test handshake proves the client identity to the server. */
+    mbedtls_ssl_conf_authmode(&s->conf, MBEDTLS_SSL_VERIFY_REQUIRED);
+    mbedtls_ssl_conf_ca_chain(&s->conf, &s->ca, NULL);
     mbedtls_ssl_conf_rng(&s->conf, mbedtls_ctr_drbg_random, &s->rng);
     assert(!mbedtls_ssl_conf_own_cert(&s->conf, &s->cert, &s->key));
     assert(!mbedtls_ssl_setup(&s->ssl, &s->conf));
@@ -80,6 +100,7 @@ static void peer_free(peer *s)
     mbedtls_ssl_free(&s->ssl);
     mbedtls_ssl_config_free(&s->conf);
     mbedtls_x509_crt_free(&s->cert);
+    mbedtls_x509_crt_free(&s->ca);
     mbedtls_pk_free(&s->key);
     mbedtls_ctr_drbg_free(&s->rng);
     mbedtls_entropy_free(&s->entropy);
@@ -110,12 +131,12 @@ static rtaa_tls_config tls_config(peer *s)
 {
     rtaa_tls_config c = { 0 };
     c.memory = (rtaa_allocator){ NULL, allocate, release };
-    c.certificate = (const uint8_t *)mbedtls_test_cli_crt_rsa_pem;
-    c.certificate_size = mbedtls_test_cli_crt_rsa_pem_len;
-    c.private_key = (const uint8_t *)mbedtls_test_cli_key_rsa_pem;
-    c.private_key_size = mbedtls_test_cli_key_rsa_pem_len;
-    c.ca = (const uint8_t *)mbedtls_test_ca_crt_rsa_sha256_pem;
-    c.ca_size = mbedtls_test_ca_crt_rsa_sha256_pem_len;
+    c.certificate = (const uint8_t *)test_client_pem;
+    c.certificate_size = sizeof(test_client_pem);
+    c.private_key = (const uint8_t *)test_client_key;
+    c.private_key_size = sizeof(test_client_key);
+    c.ca = (const uint8_t *)test_ca_pem;
+    c.ca_size = sizeof(test_ca_pem);
     c.trust_policy = RTAA_TLS_CERT_PINNING;
     c.random = mbedtls_ctr_drbg_random;
     c.random_ctx = &s->rng;

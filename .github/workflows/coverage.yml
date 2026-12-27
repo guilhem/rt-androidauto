@@ -17,11 +17,8 @@ jobs:
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          repository: Mbed-TLS/mbedtls
-          ref: 5e146adef63b326b04282252639bebc2730939c6
-          path: .deps/mbedtls
+      - shell: bash
+        run: sh .github/mbedtls.sh
       - run: sudo apt-get update && sudo apt-get install -y clang llvm
       - run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DRTAA_COVERAGE=ON -DRTAA_SANITIZERS=ON -DRTAA_MBEDTLS_SOURCE="$PWD/.deps/mbedtls"

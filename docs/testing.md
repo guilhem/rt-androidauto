@@ -1,6 +1,6 @@
 # Testing
 
-Tests link the actual production C sources, nanopb runtime and mbedTLS. USB and media devices are replaced only at their public seams. The TLS/session tests run a real mbedTLS server with public test-only identities and real entropy, handshake messages, certificates and encrypted application records. They do not replace the production parser/codec/dispatcher with a mock protocol implementation.
+Tests link the actual production C sources, nanopb runtime and the selected TLS backend. USB and media devices are replaced only at their public seams. The TLS/session tests run an Mbed TLS server with test-only identities and host entropy on Linux, handshake messages, certificates and encrypted application records. They do not replace the production parser/codec/dispatcher with a mock protocol implementation.
 
 | CTest group | Coverage |
 |---|---|
@@ -17,8 +17,10 @@ Public headers are compiled in separate C and C++ translation units. The Python 
 
 ## Reproduction
 
+Set `MBEDTLS_SOURCE` to an extracted Mbed TLS 3.6.8 release. See the [backend options](tls-backends.md) and [Windows CE MIPS test harness](../tests/wince/testing.md).
+
 ```sh
-cmake -S . -B build -DRTAA_MBEDTLS_SOURCE=/path/to/mbedtls-2.28.9 -DCMAKE_BUILD_TYPE=Debug
+cmake -S . -B build -DRTAA_MBEDTLS_SOURCE="$MBEDTLS_SOURCE" -DCMAKE_BUILD_TYPE=Debug
 cmake --build build -j4
 ctest --test-dir build --output-on-failure
 python scripts/check-format.py

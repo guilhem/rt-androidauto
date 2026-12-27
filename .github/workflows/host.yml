@@ -10,11 +10,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          repository: Mbed-TLS/mbedtls
-          ref: 5e146adef63b326b04282252639bebc2730939c6
-          path: .deps/mbedtls
+      - shell: bash
+        run: sh .github/mbedtls.sh
       - uses: actions/checkout@v4
         with:
           repository: mrmees/open-android-auto
@@ -55,20 +52,23 @@ jobs:
     strategy:
       matrix:
         shared: ['ON', 'OFF']
-        tls: [source, system]
+        tls: [source, system, bearssl]
     steps:
       - uses: actions/checkout@v4
-      - if: matrix.tls == 'source'
-        uses: actions/checkout@v4
-        with:
-          repository: Mbed-TLS/mbedtls
-          ref: 5e146adef63b326b04282252639bebc2730939c6
-          path: .deps/mbedtls
+      - if: matrix.tls != 'system'
+        run: sh .github/mbedtls.sh
+      - if: matrix.tls == 'bearssl'
+        run: |
+          mkdir -p .deps/bearssl
+          curl -fsSL https://bearssl.org/bearssl-0.6.tar.gz -o bear.tar.gz
+          echo "6705bba1714961b41a728dfc5debbe348d2966c117649392f8c8139efc83ff14  bear.tar.gz" | sha256sum -c -
+          tar -xzf bear.tar.gz --strip-components=1 -C .deps/bearssl
       - if: matrix.tls == 'system'
         run: sudo apt-get update && sudo apt-get install -y libmbedtls-dev
       - name: Build, relocate and consume the SDK
         run: |
           options=()
+          if [ -d .deps/bearssl ]; then options+=(-DRTAA_TLS_BACKEND=bearssl "-DRTAA_BEARSSL_SOURCE=$PWD/.deps/bearssl"); fi
           if [ -d .deps/mbedtls ]; then options+=("-DRTAA_MBEDTLS_SOURCE=$PWD/.deps/mbedtls"); fi
           cmake -S . -B build -DCMAKE_INSTALL_LIBDIR=lib -DRTAA_SHARED=${{ matrix.shared }} "${options[@]}"
           cmake --build build -j4

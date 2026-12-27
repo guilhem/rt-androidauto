@@ -10,10 +10,10 @@ menuconfig LPKG_USING_RT_ANDROIDAUTO
 
 if LPKG_USING_RT_ANDROIDAUTO
 config RTAA_MBEDTLS_INCLUDE
-    string "mbedTLS 2.28 include directory (relative to SDK root or absolute)"
+    string "Mbed TLS 3.6 or 2.28 include directory (relative to SDK root or absolute)"
     default "packages/third-party/mbedtls/mbedtls/include"
     help
-      The platform must build and link mbedTLS 2.28 with SSL client,
+      The platform must build and link Mbed TLS 3.6 or 2.28 with SSL client,
       TLS 1.2, X509, SHA256, PK, RSA/ECDHE and an appropriate RNG.
       Use the same configuration as the linked library. mbedTLS 2.7
       is not supported.

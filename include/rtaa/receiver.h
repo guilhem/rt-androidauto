@@ -201,7 +201,7 @@ typedef struct
     const char *name, *manufacturer, *model;
     /** Positive I/O timeout, session deadline and heartbeat interval in milliseconds. Heartbeat must be shorter than the session timeout. */
     uint32_t io_timeout_ms, session_timeout_ms, heartbeat_ms;
-    /** Byte budget includes receiver buffers and TLS wrapper, excludes mbedTLS internal
+    /** Byte budget includes receiver buffers and TLS wrapper, excludes separate TLS provider
          * allocations; the port must also enforce its own allocator budget. */
     size_t memory_limit;
     /** 0 requests 1.1. Accept MATCH for any supported AAP 1.1 through 1.7. */

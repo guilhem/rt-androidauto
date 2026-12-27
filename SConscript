@@ -12,12 +12,13 @@ if GetDepend('LPKG_USING_RT_ANDROIDAUTO'):
     except KeyError:
         include = ''
     if not include:
-        raise RuntimeError('Set RTAA_MBEDTLS_INCLUDE to the linked mbedTLS 2.28 include directory')
+        raise RuntimeError('Set RTAA_MBEDTLS_INCLUDE to the linked Mbed TLS 3.6 or 2.28 include directory')
     if not os.path.isabs(include):
         include = os.path.join(os.environ.get('AIC_ROOT') or Dir('#').abspath, include)
     if not os.path.isfile(os.path.join(include, 'mbedtls', 'ssl.h')):
-        raise RuntimeError('rt-androidauto requires mbedTLS 2.28 headers; set RTAA_MBEDTLS_INCLUDE and link the matching libraries')
-    src = Glob('src/*.c') + Glob('generated/*.c') + Glob('third_party/nanopb/*.c')
+        raise RuntimeError('rt-androidauto requires Mbed TLS 3.6 or 2.28 headers; set RTAA_MBEDTLS_INCLUDE and link the matching libraries')
+    src = [f for f in Glob('src/*.c') if os.path.basename(str(f)) != 'tls_bearssl.c']
+    src += Glob('generated/*.c') + Glob('third_party/nanopb/*.c')
     if GetDepend('RTAA_PORT_RTTHREAD'):
         src += Glob('port/rtthread/*.c')
     if GetDepend('RTAA_PORT_LWIP_SOCKET'):

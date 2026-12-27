@@ -32,9 +32,13 @@ The combined SDK is GPL-3.0-only because its AAP framing adaptation incorporates
 ## mbedTLS
 
 - Source: https://github.com/Mbed-TLS/mbedtls
-- Validated version: 2.28.9, commit `5e146adef63b326b04282252639bebc2730939c6`.
+- Tested versions include 3.6.8 and 2.28.10.
 - Copyright The Mbed TLS Contributors.
 - Upstream source offers Apache-2.0 OR GPL-2.0-or-later; the Apache-2.0 route is compatible with the combined GPLv3 SDK.
-- External build dependency, not copied into this source directory. Preserve its notices and provide corresponding source with binary distributions as applicable. Test programs link upstream public test certificates and keys; these are not product credentials.
+- External build dependency, not copied into this source directory. Preserve its notices and provide corresponding source with binary distributions as applicable. The simulated peer uses synthetic test-only identities from `tests/peer_certs.h`.
+
+## BearSSL
+
+The optional backend uses [BearSSL 0.6](https://bearssl.org/), copyright 2016 Thomas Pornin, under the MIT license. Supply its sources separately and preserve its `LICENSE.txt` with distributions that include BearSSL.
 
 No source from the other reviewed reference repositories has been incorporated. Rust, Qt, Boost, libusb, BlueZ, OpenSSL, Android Java/JNI, LVGL, CarPlay, iAP2 and MFi are not SDK dependencies. Product firmware license/source obligations must be assessed using the final linked component manifest before release.

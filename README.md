@@ -1,34 +1,48 @@
 # rt-androidauto
 
-Portable Android Auto Receiver SDK for RTOS and Embedded Systems.
+This C11 library lets firmware developers receive Android Auto video, audio and input events through a transport they control. The firmware provides the device drivers, media sinks and user interface.
 
 [简体中文](README.zh-CN.md)
 
 ## Install the Linux SDK
 
+Use CMake 3.20+, a C11 compiler and an extracted [Mbed TLS 3.6.8 release archive](https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-3.6.8). Set `MBEDTLS_SOURCE` to its absolute source directory. CMake does not download dependencies.
+
 ```sh
-cmake -S . -B build/sdk -DRTAA_TESTS=OFF -DRTAA_MBEDTLS_SOURCE=/path/to/mbedtls-2.28 -DCMAKE_INSTALL_PREFIX="$PWD/prefix"
+cmake -S . -B build/sdk -DRTAA_TESTS=OFF -DRTAA_MBEDTLS_SOURCE="$MBEDTLS_SOURCE" -DCMAKE_INSTALL_PREFIX="$PWD/prefix"
 cmake --build build/sdk --target install -j4
 cmake -S examples/installed -B build/consumer -DCMAKE_PREFIX_PATH="$PWD/prefix"
 cmake --build build/consumer
+build/consumer/receiver-geometry
 ```
 
-The [installed example](examples/installed) uses only public headers. Link `rtandroidauto::core` or use `PKG_CONFIG_PATH=$PWD/prefix/lib/pkgconfig pkg-config --cflags --libs rtandroidauto`. Linux defaults to static; use `-DRTAA_SHARED=ON` for a shared library. Omit `RTAA_MBEDTLS_SOURCE` for system mbedTLS 2.28. For a product target use `RTAA_MBEDTLS_TARGET` with `RTAA_INSTALL=OFF`; to export a static package also specify `RTAA_MBEDTLS_PACKAGE` and `RTAA_MBEDTLS_PC_LIBS` instead of disabling installation. Tests and installation default off as a subproject.
+A zero exit status confirms the geometry check passed. The [installed example](examples/installed) uses only public headers. Link `rtandroidauto::core` or use `PKG_CONFIG_PATH=$PWD/prefix/lib/pkgconfig pkg-config --cflags --libs rtandroidauto`. Linux defaults to static; use `-DRTAA_SHARED=ON` for a shared library. Omit `RTAA_MBEDTLS_SOURCE` for a compatible system Mbed TLS installation. For a product target use `RTAA_MBEDTLS_TARGET` with `RTAA_INSTALL=OFF`; to export a static package also specify `RTAA_MBEDTLS_PACKAGE` and `RTAA_MBEDTLS_PC_LIBS` instead of disabling installation. Tests and installation default off as a subproject.
 
 See [format and Doxygen checks](docs/code-formatting.md). `rtaa_version_string()` and `rtaa_build_git_sha()` return static strings; set `RTAA_SOURCE_REVISION` for a source archive or expect `unknown`. SDK version, AAP and product IPC are independent. Rebuild consumers for each 0.x SDK; API and ABI may change.
 
-This is an experimental, independently buildable first SDK version. It contains production C11 source for USB AOA negotiation, bounded AAP framing/reassembly, a TLS 1.2 mbedTLS backend, nanopb service discovery and a receiver session with H.264, PCM audio, microphone flow control, input and basic sensors. It has no dependency on CarPlay, LVGL, ArtInChip, CherryUSB or a particular operating system. The optional RT-Thread port supplies an allocator and a monotonic clock.
+This is an experimental, independently buildable first SDK version. It contains production C11 source for USB AOA negotiation, bounded AAP framing/reassembly, TLS 1.2 with Mbed TLS or BearSSL, nanopb service discovery and a receiver session with H.264, PCM audio, microphone flow control, input and basic sensors. It has no dependency on CarPlay, LVGL, ArtInChip, CherryUSB or a particular operating system. The optional RT-Thread port supplies an allocator and a monotonic clock.
 
 The D213 Linux `compat` profile opened USB video and media channels with Android Auto 18.1. Wireless WPP 6.0 startup, display and touch were confirmed on the same phone. RT-Thread board acceptance, automatic cross-protocol switching and DHU testing remain open. Linux evdev and the RT-Thread panel reader support up to five contacts according to driver capacity. [Input lifecycles](docs/connection-lifecycle.md) · [Protocol coverage](docs/protocol-compatibility.md) · [Delivery checkpoints](docs/delivery-status.md)
 
 `rtaa_receiver_request_keyframe()` cycles video focus on an active projected stream. A successful send cannot guarantee a new IDR. Touch can coexist with configured physical keys and rotary input. See [recovery evidence and input configuration](docs/protocol-compatibility.md#video-recovery-and-mixed-input).
 
-## Build and test
+## Select BearSSL
 
-Use an existing mbedTLS 2.28.9 source checkout. Configure never downloads dependencies. C11, CMake 3.20+ and a C/C++ host compiler are required; C++ is used only to compile a public-header compatibility check.
+CMake defaults to Mbed TLS. To build the library with [BearSSL 0.6](https://bearssl.org/) alone, set `BEARSSL_SOURCE` to its absolute source directory and use a separate build directory.
 
 ```sh
-cmake -S . -B build -DRTAA_MBEDTLS_SOURCE=/path/to/mbedtls-2.28.9 -DCMAKE_BUILD_TYPE=Debug
+cmake -S . -B build/bear -DRTAA_TLS_BACKEND=bearssl -DRTAA_BEARSSL_SOURCE="$BEARSSL_SOURCE" -DRTAA_TESTS=OFF
+cmake --build build/bear -j4
+```
+
+The same `rtandroidauto::core` target exposes the [public TLS interface](include/rtaa/tls.h). Check the [identity, time and memory requirements](docs/tls-backends.md) before choosing a backend.
+
+## Build and test
+
+Both test suites require Mbed TLS for the simulated phone and a C++ compiler for the public header check. Add `-DRTAA_TLS_BACKEND=bearssl -DRTAA_BEARSSL_SOURCE="$BEARSSL_SOURCE"` to the configure command to test BearSSL in a fresh directory.
+
+```sh
+cmake -S . -B build -DRTAA_MBEDTLS_SOURCE="$MBEDTLS_SOURCE" -DCMAKE_BUILD_TYPE=Debug
 cmake --build build -j4
 ctest --test-dir build --output-on-failure
 ```
@@ -44,7 +58,7 @@ python scripts/check-format.py
 python scripts/verify-protocol.py --upstream /path/to/references/open-android-auto
 ```
 
-The schema oracle requires upstream commit `61eab61c5f9968154ff1a80faa8c0a427b208479`. CI checks out this commit and mbedTLS commit `5e146adef63b326b04282252639bebc2730939c6` explicitly.
+The schema oracle requires upstream commit `61eab61c5f9968154ff1a80faa8c0a427b208479`. CI pins the schema and TLS dependency revisions.
 
 ## Integration API
 
@@ -74,4 +88,4 @@ information notifications, semantic navigation and phone status. See
 - [Luban-Lite integration preparation](docs/luban-lite-integration.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-The combined SDK is distributed under GPL-3.0-only, with the individual nanopb and protocol-source notices retained. No production credentials or private keys are included. Test-only keys come from mbedTLS's public test fixtures and are never linked into the SDK archive.
+The combined SDK is distributed under GPL-3.0-only, with the individual nanopb and protocol-source notices retained. No production credentials or private keys are included. Test-only keys come from the simulated peer fixtures and are never linked into the SDK archive.

@@ -12,15 +12,15 @@ Create one receiver with a service registry, desired geometry, media callbacks, 
 
 ## TLS and credentials
 
-A CMake parent that already builds mbedTLS 2.28.x can set `RTAA_MBEDTLS_TARGET` to that target before adding the SDK. The target must export its headers and configuration definitions and provide the TLS, X.509 and crypto symbols. This lets both protocol libraries in one process share one TLS configuration. Standalone builds retain the source-directory and system-library options.
+A CMake parent that already builds Mbed TLS 3.6 or 2.28 can set `RTAA_MBEDTLS_TARGET` to that target before adding the SDK. The target must export its headers and configuration definitions and provide the TLS, X.509 and crypto symbols. This lets both protocol libraries in one process share one TLS configuration. Standalone builds retain the source-directory and system-library options.
 
-mbedTLS 2.28.9 is the validated standalone dependency. The library is supplied by the platform or by `RTAA_MBEDTLS_SOURCE`. `config/rtaa_mbedtls.h` is a small client-only profile compiled during the D213 SDK check. It has no socket, filesystem or entropy implementation. Provision a cryptographically secure random callback; do not use `rand`, a tick counter or a fixed seed.
+See [TLS backends](tls-backends.md) for BearSSL and the tested Mbed TLS versions. The library is supplied by the platform or by `RTAA_MBEDTLS_SOURCE`. `config/rtaa_mbedtls.h` is a small client-only profile compiled during the D213 SDK check. It has no socket, filesystem or entropy implementation. Provision a cryptographically secure random callback; do not use `rand`, a tick counter or a fixed seed.
 
-`rtaa_tls_create` requires a matching private key and certificate. PEM lengths include the trailing NUL. Use an application credential provider to load these bytes and keep secrets out of logs and Git. The SDK parses and retains the identity in mbedTLS objects; application configuration pointers still need a well-defined lifetime. Destroy the receiver on disconnect; TLS state and byte queues are zeroed during destruction.
+`rtaa_tls_create` requires a matching private key and certificate. PEM lengths include the trailing NUL. Use an application credential provider to load these bytes and keep secrets out of logs and Git. The selected TLS backend retains the identity; application configuration pointers still need a well-defined lifetime. Destroy the receiver on disconnect; TLS state and byte queues are zeroed during destruction.
 
-The default trust route requires CA bytes plus a hostname and uses mbedTLS verification. Android Auto deployments may require a provisioned fingerprint policy because a normal Web PKI chain is not available. The fingerprint callback receives a SHA256 hash of the actual leaf certificate. A zero result explicitly accepts that fingerprint and supersedes ordinary chain/time verification; compare to a provisioned pin and implement pin retirement in the product. No blind-accept policy is provided. Real-phone trust provisioning and compatibility remain unresolved.
+The default policy verifies a hostname and CA. For the Android Auto CA policy, provide only the Google Automotive Link root. For CA plus pin, require the provisioned SHA-256 digest of the entire DER leaf **and** successful CA verification. Only the legacy callback configuration without CA or hostname selects pin-only trust. See [the full policy contract](../include/rtaa/tls.h).
 
-mbedTLS internal allocations use its configured allocator. The wrapper's `rtaa_allocator` covers its wrapper object; it does not redirect mbedTLS's internal allocator. Enforce a separate heap budget through the mbedTLS platform allocator where the product needs a strict aggregate ceiling.
+BearSSL uses caller-allocated session storage. Budget separately for Mbed TLS internal allocations if using that backend.
 
 ## Memory and scheduling
 
