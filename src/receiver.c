@@ -31,7 +31,7 @@ struct rtaa_receiver
     bool channel_opened;
     bool video_projected, keyframe_requested;
     uint64_t last_keyframe_request;
-    uint32_t sensor_subscriptions;
+    uint32_t sensor_subscriptions, driving;
     uint8_t touch_count;
     aap_TouchLocation contacts[RTAA_MAX_TOUCH_CONTACTS];
     uint32_t bound_keys, pressed_keys;
@@ -728,6 +728,14 @@ static int media_metadata(rtaa_media_metadata *out, const uint8_t *data, size_t 
     }
     return eof ? RTAA_OK : RTAA_EPROTO;
 }
+static int send_driving(rtaa_receiver *r)
+{
+    aap_SensorEvent v = aap_SensorEvent_init_zero;
+    v.driving_count = 1;
+    v.driving[0].status = r->driving;
+    return send_pb(r, r->c.channels[RTAA_SENSOR].id, 0x8003, aap_SensorEvent_fields, &v, true,
+                   false);
+}
 static int service_message(rtaa_receiver *r, rtaa_role role, uint16_t message, const uint8_t *p,
                            size_t n)
 {
@@ -812,7 +820,10 @@ static int service_message(rtaa_receiver *r, rtaa_role role, uint16_t message, c
         /* Record ownership before ACK: a write failure must stop a scheduler
          * which was already started, even on its first subscription. */
         r->sensor_subscriptions |= UINT32_C(1) << v.type;
-        return status(r, id, 0x8002, false);
+        rc = status(r, id, 0x8002, false);
+        if (!rc && v.type == 13)
+            rc = send_driving(r);
+        return rc;
     }
     if (role == RTAA_MIC && message == 0x8005)
     {
@@ -1060,6 +1071,7 @@ int rtaa_receiver_create(const rtaa_receiver_config *config, rtaa_receiver **out
         return RTAA_EBOUNDS;
     memset(r, 0, sizeof(*r));
     r->c = *config;
+    r->driving = RTAA_DRIVING_RESTRICTED;
     if (!r->c.sensor_mask)
         r->c.sensor_mask = RTAA_SENSOR_NIGHT | RTAA_SENSOR_DRIVING;
     r->closed = true;
@@ -1345,10 +1357,15 @@ int rtaa_receiver_night(rtaa_receiver *r, bool night)
 }
 int rtaa_receiver_driving(rtaa_receiver *r, uint32_t restrictions)
 {
-    aap_SensorEvent v = aap_SensorEvent_init_zero;
-    v.driving_count = 1;
-    v.driving[0].status = restrictions;
-    return sensor_event(r, RTAA_SENSOR_DRIVING, &v);
+    if (!r || r->state >= RTAA_CLOSED)
+        return RTAA_ESTATE;
+    if (restrictions & ~(uint32_t)RTAA_DRIVING_FULLY_RESTRICTED)
+        return RTAA_EINVAL;
+    r->driving = restrictions;
+    if (!ready(r, RTAA_SENSOR) || !(r->sensor_subscriptions & RTAA_SENSOR_DRIVING))
+        return RTAA_OK;
+    int rc = send_driving(r);
+    return rc ? fail(r, rc) : RTAA_OK;
 }
 int rtaa_receiver_location(rtaa_receiver *r, const rtaa_location_fix *fix)
 {

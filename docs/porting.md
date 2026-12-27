@@ -10,6 +10,12 @@ AOA uses `rtaa_usb_control` rather than a USB-stack header. Map requests 51/52/5
 
 Create one receiver with a service registry, desired geometry, media callbacks, transport and TLS configuration. Channel IDs are chosen by the product and are serialized in discovery; keep them unique and nonzero. Set an ID to zero to disable that service. Do not enable a media service without real start/data/stop callbacks. The product must implement H.264 decoder lifecycle, PCM mixing/volume/ducking, capture and hardware ownership.
 
+## Vehicle state
+
+Only the product knows whether the vehicle is parked. Call `rtaa_receiver_driving()` from the receiver owner thread whenever that changes. Reporting before the session starts is allowed. The receiver keeps the last value and sends it at each subscription, so the application needs no `sensor_start` handling for this sensor.
+
+A new receiver starts with `RTAA_DRIVING_RESTRICTED`, which limits everything except voice. Use `RTAA_DRIVING_UNRESTRICTED` only while a trusted signal shows that the vehicle is parked. A speed of zero is insufficient if the value can be stale or replaced by a default. Restrict again when the signal disappears. Report the current state to each new receiver.
+
 ## TLS and credentials
 
 A CMake parent that already builds Mbed TLS 4.1 can set `RTAA_MBEDTLS_TARGET` to that target before adding the SDK. The target must export its headers and configuration definitions and provide the TLS, X.509 and crypto symbols. This lets both protocol libraries in one process share one TLS configuration. Standalone builds retain the source-directory and system-library options.

@@ -1386,6 +1386,52 @@ static void test_request_keyframe(fixture *session, bool initial_focus)
     rtaa_receiver_destroy(receiver);
     peer_free(&session->server);
 }
+static void expect_driving(fixture *f, uint32_t restrictions)
+{
+    drain(f);
+    aap_SensorEvent event = aap_SensorEvent_init_zero;
+    pb_istream_t in = pb_istream_from_buffer(f->body, f->body_size);
+    assert(f->channel == 201 && f->message == 0x8003 &&
+           pb_decode(&in, aap_SensorEvent_fields, &event) && event.driving_count == 1 &&
+           event.driving[0].status == restrictions);
+}
+static void test_driving_state(fixture *f)
+{
+    rtaa_receiver *r = create(f);
+    assert(rtaa_receiver_driving(NULL, RTAA_DRIVING_UNRESTRICTED) == RTAA_ESTATE);
+    assert(rtaa_receiver_driving(r, 32) == RTAA_EINVAL);
+    connect(f, r);
+    open_channel(f, r, 201);
+    aap_SensorStart sensor = { 13, 0 };
+    /* The phone must never see a permissive state that the vehicle did not report. */
+    assert(!send_proto(f, r, 201, 0x8001, aap_SensorStart_fields, &sensor));
+    expect_driving(f, 27);
+    assert(!rtaa_receiver_driving(r, RTAA_DRIVING_UNRESTRICTED));
+    expect_driving(f, 0);
+    assert(!rtaa_receiver_driving(r, RTAA_DRIVING_NO_KEYBOARD));
+    expect_driving(f, 2);
+    /* A report while nobody listens is kept for the next subscription. */
+    assert(!send_message_flags(f, r, 201, 9, NULL, 0, RTAA_CONTROL));
+    assert(!rtaa_receiver_driving(r, RTAA_DRIVING_FULLY_RESTRICTED) && !f->writes_size);
+    open_channel(f, r, 201);
+    assert(!send_proto(f, r, 201, 0x8001, aap_SensorStart_fields, &sensor));
+    expect_driving(f, 31);
+    f->write_error = RTAA_EIO;
+    assert(rtaa_receiver_driving(r, RTAA_DRIVING_RESTRICTED) == RTAA_EIO);
+    assert(rtaa_receiver_state(r) == RTAA_FAILED &&
+           rtaa_receiver_driving(r, RTAA_DRIVING_RESTRICTED) == RTAA_ESTATE);
+    rtaa_receiver_destroy(r);
+    peer_free(&f->server);
+    /* A state reported before the session starts is the first one the phone gets. */
+    r = create(f);
+    assert(!rtaa_receiver_driving(r, RTAA_DRIVING_UNRESTRICTED) && !f->writes_size);
+    connect(f, r);
+    open_channel(f, r, 201);
+    assert(!send_proto(f, r, 201, 0x8001, aap_SensorStart_fields, &sensor));
+    expect_driving(f, 0);
+    rtaa_receiver_destroy(r);
+    peer_free(&f->server);
+}
 static void test_configurable_input_and_sensors(fixture *f)
 {
     rtaa_receiver_config c = configuration(f);
@@ -2076,6 +2122,7 @@ int main(void)
     test_usb_startup(f, true, true);
     test_extension_rejection(f);
     test_fragmented_microphone(f);
+    test_driving_state(f);
     test_microphone_setup(f, false);
     test_microphone_setup(f, true);
     test_rebinding(f);

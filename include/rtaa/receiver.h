@@ -69,6 +69,18 @@ typedef enum
     RTAA_SENSOR_NIGHT = 1u << 10,
     RTAA_SENSOR_DRIVING = 1u << 13
 } rtaa_sensor_mask;
+/** Limits the phone should apply while driving, combined as a bit mask. The phone decides how to apply them. */
+typedef enum
+{
+    RTAA_DRIVING_UNRESTRICTED = 0,
+    RTAA_DRIVING_NO_VIDEO = 1,
+    RTAA_DRIVING_NO_KEYBOARD = 2,
+    RTAA_DRIVING_NO_VOICE = 4,
+    RTAA_DRIVING_NO_CONFIG = 8,
+    RTAA_DRIVING_SHORT_MESSAGES = 16,
+    RTAA_DRIVING_RESTRICTED = 27, /**< Every limit except voice. Used until the application reports a state. */
+    RTAA_DRIVING_FULLY_RESTRICTED = 31
+} rtaa_driving_restrictions;
 /**
      * @brief Geographic coordinates in ten-millionths of a degree.
      * Set the matching presence flags for accuracy (mm), altitude (cm),
@@ -391,10 +403,15 @@ int rtaa_receiver_rotary(rtaa_receiver *receiver, int32_t delta, uint64_t us);
      */
 int rtaa_receiver_night(rtaa_receiver *receiver, bool night);
 /**
-     * @brief Report current driving restrictions.
-     * @param receiver Receiver with a driving status subscription.
-     * @param restrictions Protocol restriction bitmask forwarded unchanged.
-     * @return RTAA_OK, RTAA_ESTATE without an active subscription, or a send error.
+     * @brief Report the restrictions that match the vehicle's current state.
+     * The receiver keeps the last value, sends it at once if the phone has
+     * subscribed and repeats it on every later subscription. Until the first
+     * call the phone gets RTAA_DRIVING_RESTRICTED. Report a less restrictive
+     * state only from a trusted signal, and restrict again when it is lost.
+     * @param receiver Receiver that has not ended. May be called before start.
+     * @param restrictions Combination of rtaa_driving_restrictions values.
+     * @return RTAA_OK if sent or kept, RTAA_EINVAL for unknown bits, RTAA_ESTATE
+     * for NULL or an ended session, or a send error that terminates the session.
      */
 int rtaa_receiver_driving(rtaa_receiver *receiver, uint32_t restrictions);
 /**
