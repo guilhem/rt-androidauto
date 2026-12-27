@@ -1431,6 +1431,17 @@ static void test_driving_state(fixture *f)
     expect_driving(f, 0);
     rtaa_receiver_destroy(r);
     peer_free(&f->server);
+    /* The first report can fail after the subscription was acknowledged. */
+    r = create(f);
+    connect(f, r);
+    open_channel(f, r, 201);
+    f->fail_after_bytes = 40;
+    assert(send_proto(f, r, 201, 0x8001, aap_SensorStart_fields, &sensor) == RTAA_EIO);
+    size_t acknowledged = 4 + ((unsigned)f->writes[2] << 8) + f->writes[3];
+    assert(acknowledged < 40); /* The cut falls inside the report. */
+    assert(f->writes_size == 40 && rtaa_receiver_state(r) == RTAA_FAILED && f->closed == 1);
+    rtaa_receiver_destroy(r);
+    peer_free(&f->server);
 }
 static void test_configurable_input_and_sensors(fixture *f)
 {

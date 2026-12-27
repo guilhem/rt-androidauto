@@ -12,7 +12,7 @@ Create one receiver with a service registry, desired geometry, media callbacks, 
 
 ## Vehicle state
 
-Only the product knows whether the vehicle is parked. Call `rtaa_receiver_driving()` from the receiver owner thread whenever that changes. Reporting before the session starts is allowed. The receiver keeps the last value and sends it at each subscription, so the application needs no `sensor_start` handling for this sensor.
+Only the product knows whether the vehicle is parked. Call `rtaa_receiver_driving()` from the receiver owner thread whenever that changes. Reporting before the session starts is allowed. The receiver keeps the last value and sends it at each subscription, so the application does not schedule this sensor itself. If it supplies `sensor_start` for other sensors, that callback must still return zero for type 13.
 
 A new receiver starts with `RTAA_DRIVING_RESTRICTED`, which limits everything except voice. Use `RTAA_DRIVING_UNRESTRICTED` only while a trusted signal shows that the vehicle is parked. A speed of zero is insufficient if the value can be stale or replaced by a default. Restrict again when the signal disappears. Report the current state to each new receiver.
 
