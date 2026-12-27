@@ -51,9 +51,9 @@ typedef struct
     uint64_t (*now_ms)(void *ctx);
 } rtaa_connector;
 /**
-     * @brief Session template and retry policy. Only RTAA_EIO and RTAA_ETIMEOUT
-     * trigger retries. Delays double up to the cap; successful opens reset neither
-     * the delay nor the attempt count.
+     * @brief Session template and retry policy. Only RTAA_EIO, RTAA_EDETACHED
+     * and RTAA_ETIMEOUT trigger retries. Delays double up to the cap; successful
+     * opens reset neither the delay nor the attempt count.
      */
 typedef struct
 {

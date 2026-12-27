@@ -1293,6 +1293,10 @@ static void test_fragmented_microphone(fixture *f)
     assert(!send_proto(f, r, 23, 0x8004, aap_Ack_fields, &old));
     assert(!rtaa_receiver_microphone(r, pcm, 2, 126));
     drain(f);
+    /* The ACK for that packet can also cross our own request to close the channel. */
+    assert(!rtaa_receiver_close_channel(r, RTAA_MIC));
+    drain(f);
+    assert(!send_proto(f, r, 23, 0x8004, aap_Ack_fields, &old) && !f->writes_size);
     old.session_id = 4; /* Never opened. */
     assert(send_proto(f, r, 23, 0x8004, aap_Ack_fields, &old) == RTAA_EPROTO);
     assert(f->closed == 1 && f->mic_changes == 6);

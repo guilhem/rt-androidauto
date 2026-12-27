@@ -691,7 +691,9 @@ static int service_message(rtaa_receiver *r, rtaa_role role, uint16_t message, c
 {
     channel *c = &r->channels[role];
     uint8_t id = c->assembly.channel;
-    if (!c->open || r->state != RTAA_CONNECTED)
+    /* A microphone ACK may cross our own request to close the channel. */
+    bool late_ack = role == RTAA_MIC && message == 0x8004;
+    if ((!c->open && !late_ack) || r->state != RTAA_CONNECTED)
         return RTAA_ESTATE;
     /* Phones may set up the microphone like a playback stream before opening it. */
     if (role <= RTAA_SPEECH || (role == RTAA_MIC && message == 0x8000))
