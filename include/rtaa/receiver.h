@@ -304,6 +304,17 @@ int rtaa_receiver_poll(rtaa_receiver *receiver);
      */
 int rtaa_receiver_request_keyframe(rtaa_receiver *receiver);
 /**
+     * @brief Switch the display between projection and the native screen.
+     * Leaving projection releases captured pointers and held keys first. The
+     * video_focus callback is not invoked: the caller already owns the change.
+     * Call on the receiver owner thread outside callbacks.
+     * @param receiver Borrowed receiver whose video channel has completed setup.
+     * @param projected True to show the phone, false to return to the native screen.
+     * @return RTAA_OK if the indication was sent, RTAA_ESTATE for NULL or
+     * ineligible state, or a send error that terminates the session.
+     */
+int rtaa_receiver_video_focus(rtaa_receiver *receiver, bool projected);
+/**
      * @brief Map a touch to the projection viewport. An outside release uses the last valid position.
      * @param receiver Receiver with bound input.
      * @param action Press (0), release (1) or drag (2).
@@ -340,6 +351,14 @@ int rtaa_receiver_release_input(rtaa_receiver *receiver, uint64_t us);
      * RTAA_ENOTSUP for unbound keys, or RTAA_EINVAL for the rotary axis.
      */
 int rtaa_receiver_key(rtaa_receiver *receiver, uint32_t keycode, bool pressed, uint64_t us);
+/**
+     * @brief Read the keys the phone currently binds. A later binding replaces
+     * the earlier one and first releases held keys that it no longer contains.
+     * @param receiver Receiver to inspect.
+     * @return Bit i set for entry i of input_keycodes (or of the default key
+     * set), or zero for NULL and while input is unbound.
+     */
+uint32_t rtaa_receiver_bound_keys(const rtaa_receiver *receiver);
 /**
      * @brief Repeat a held key without releasing it.
      * @param receiver Receiver with bound input.

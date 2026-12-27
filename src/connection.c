@@ -29,7 +29,7 @@ static int failure(rtaa_connection *c, int error)
         c->receiver = NULL;
     }
     c->status.last_error = error;
-    if ((error != RTAA_EIO && error != RTAA_ETIMEOUT) || c->status.attempts >= c->c.max_attempts)
+    if ((error != RTAA_EIO && error != RTAA_ETIMEOUT && error != RTAA_EDETACHED) || c->status.attempts >= c->c.max_attempts)
     {
         c->status.state = RTAA_CONNECTION_EXHAUSTED;
         return error;

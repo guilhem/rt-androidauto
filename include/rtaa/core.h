@@ -29,7 +29,8 @@ typedef enum
     RTAA_ETIMEOUT = -6,
     RTAA_ECANCEL = -7,
     RTAA_ESECURITY = -8,
-    RTAA_ENOTSUP = -9
+    RTAA_ENOTSUP = -9,
+    RTAA_EDETACHED = -10 /**< The transport lost its device, even if another one has replaced it. */
 } rtaa_result;
 
 /** @brief Wire flags combined in rtaa_frame::flags. */

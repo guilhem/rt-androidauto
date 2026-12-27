@@ -693,7 +693,8 @@ static int service_message(rtaa_receiver *r, rtaa_role role, uint16_t message, c
     uint8_t id = c->assembly.channel;
     if (!c->open || r->state != RTAA_CONNECTED)
         return RTAA_ESTATE;
-    if (role <= RTAA_SPEECH)
+    /* Phones may set up the microphone like a playback stream before opening it. */
+    if (role <= RTAA_SPEECH || (role == RTAA_MIC && message == 0x8000))
         return av_message(r, role, message, p, n);
     if (role == RTAA_NAVIGATION || role == RTAA_PHONE)
         return rtaa_status_message(&r->c.sink, role, message, p, n);
@@ -735,8 +736,6 @@ static int service_message(rtaa_receiver *r, rtaa_role role, uint16_t message, c
     }
     if (role == RTAA_INPUT && message == 0x8002)
     {
-        if (c->bound)
-            return RTAA_ESTATE;
         aap_Binding v = aap_Binding_init_zero;
         int rc = decode(aap_Binding_fields, &v, p, n);
         uint32_t keys = 0;
@@ -749,6 +748,10 @@ static int service_message(rtaa_receiver *r, rtaa_role role, uint16_t message, c
                 return RTAA_EPROTO;
             keys |= mask;
         }
+        /* Release held keys that this binding drops while they can still be sent. */
+        for (unsigned i = 0; !rc && i < r->c.input_keycode_count; ++i)
+            if (r->pressed_keys & ~keys & (UINT32_C(1) << i))
+                rc = rtaa_receiver_key(r, r->c.input_keycodes[i], false, now(r) * 1000);
         if (!rc)
             rc = status(r, id, 0x8003, false);
         if (!rc)
@@ -836,7 +839,12 @@ static int service_message(rtaa_receiver *r, rtaa_role role, uint16_t message, c
         int rc = decode(aap_Ack_fields, &ack, p, n);
         uint32_t count =
             ack.receive_timestamps_count ? ack.receive_timestamps_count : ack.ack_count;
-        if (rc || ack.session_id != c->session || !count || count > c->outstanding)
+        if (rc || !count || ack.session_id < 1 || ack.session_id > c->session)
+            return RTAA_EPROTO;
+        /* The phone may acknowledge packets of a stream that has just ended. */
+        if (ack.session_id < c->session || !r->mic_open)
+            return RTAA_OK;
+        if (count > c->outstanding)
             return RTAA_EPROTO;
         c->outstanding -= count;
         return RTAA_OK;
@@ -1134,6 +1142,15 @@ int rtaa_receiver_request_keyframe(rtaa_receiver *r)
     r->keyframe_requested = true;
     return RTAA_OK;
 }
+int rtaa_receiver_video_focus(rtaa_receiver *r, bool projected)
+{
+    if (!ready(r, RTAA_VIDEO) || !r->channels[RTAA_VIDEO].setup)
+        return RTAA_ESTATE;
+    int rc = projected ? RTAA_OK : rtaa_receiver_release_input(r, now(r) * 1000);
+    if (!rc)
+        rc = send_video_focus(r, projected ? 1 : 2, true);
+    return rc ? fail(r, rc) : RTAA_OK;
+}
 static int touch_event(rtaa_receiver *r, uint8_t action, unsigned index, uint64_t us)
 {
     aap_InputEvent v = aap_InputEvent_init_zero;
@@ -1234,6 +1251,10 @@ static int button_event(rtaa_receiver *r, uint32_t key, enum button_action actio
 int rtaa_receiver_key(rtaa_receiver *r, uint32_t key, bool pressed, uint64_t us)
 {
     return button_event(r, key, pressed ? BUTTON_DOWN : BUTTON_UP, us);
+}
+uint32_t rtaa_receiver_bound_keys(const rtaa_receiver *r)
+{
+    return r ? r->bound_keys : 0;
 }
 int rtaa_receiver_release_input(rtaa_receiver *r, uint64_t us)
 {

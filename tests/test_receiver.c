@@ -659,7 +659,7 @@ static void expect_status(rtaa_connection *c, rtaa_connection_state state, uint3
     rtaa_connection_get_status(c, &status);
     assert(status.state == state && status.attempts == attempts && status.last_error == error);
 }
-static void test_connection(fixture *session)
+static void test_connection(fixture *session, int lost)
 {
     connector_fixture f;
     rtaa_connection_config config = connection_config(&f, session);
@@ -678,18 +678,18 @@ static void test_connection(fixture *session)
     session->time = 5010;
     assert(!rtaa_connection_poll(c));
     connect(session, rtaa_connection_receiver(c));
-    /* A send failure outside poll retains EIO and closes the old session before
+    /* A send failure outside poll keeps its error and closes the old session before
      * the connection layer retries. A successful connect must not reset count. */
     open_channel(session, rtaa_connection_receiver(c), 87);
     aap_Binding binding = aap_Binding_init_zero;
     assert(!send_proto(session, rtaa_connection_receiver(c), 87, 0x8002, aap_Binding_fields,
                        &binding));
     drain(session);
-    session->write_error = RTAA_EIO;
-    assert(rtaa_receiver_touch(rtaa_connection_receiver(c), 0, 0, 1, 1, 1) == RTAA_EIO);
+    session->write_error = lost;
+    assert(rtaa_receiver_touch(rtaa_connection_receiver(c), 0, 0, 1, 1, 1) == lost);
     assert(session->closed == 2);
     assert(rtaa_connection_poll(c) == RTAA_AGAIN);
-    expect_status(c, RTAA_CONNECTION_WAITING, 2, RTAA_EIO);
+    expect_status(c, RTAA_CONNECTION_WAITING, 2, lost);
     session->time = 5024;
     assert(rtaa_connection_poll(c) == RTAA_AGAIN && f.opens == 2);
     session->time = 5025;
@@ -1130,11 +1130,123 @@ static void test_status_first_microphone(fixture *f)
     rtaa_receiver_destroy(receiver);
     peer_free(&f->server);
 }
+static void test_microphone_setup(fixture *f, bool status_first)
+{
+    rtaa_receiver_config config = configuration(f);
+    config.microphone_status_first = status_first;
+    rtaa_receiver *r;
+    assert(!rtaa_receiver_create(&config, &r));
+    connect(f, r);
+    open_channel(f, r, 23);
+    const uint8_t pcm_codec[] = { 8, 1 }, h264_codec[] = { 8, 3 }, open[] = { 8, 1, 32, 1 };
+    const uint8_t pcm[] = { 1, 2 };
+    assert(!send_message(f, r, 23, 0x8000, pcm_codec, sizeof(pcm_codec)));
+    drain(f);
+    assert(f->channel == 23 && f->message == 0x8003 && !f->mic_changes);
+    assert(!send_message(f, r, 23, 0x8005, open, sizeof(open)));
+    drain(f);
+    assert(f->mic_changes == 1 && !rtaa_receiver_microphone(r, pcm, sizeof(pcm), 1));
+    drain(f);
+    assert(!send_message_flags(f, r, 23, 9, NULL, 0, RTAA_CONTROL));
+    open_channel(f, r, 23);
+    assert(send_message(f, r, 23, 0x8000, h264_codec, sizeof(h264_codec)) == RTAA_ENOTSUP);
+    rtaa_receiver_destroy(r);
+    peer_free(&f->server);
+}
+static void test_rebinding(fixture *f)
+{
+    rtaa_receiver_config config = configuration(f);
+    const uint32_t keys[] = { 87, 88, 85 };
+    memcpy(config.input_keycodes, keys, sizeof(keys));
+    config.input_keycode_count = 3;
+    rtaa_receiver *r;
+    assert(!rtaa_receiver_create(&config, &r));
+    assert(!rtaa_receiver_bound_keys(NULL) && !rtaa_receiver_bound_keys(r));
+    connect(f, r);
+    open_channel(f, r, 87);
+    aap_Binding binding = aap_Binding_init_zero;
+    binding.keycodes_count = 1;
+    binding.keycodes[0] = 87;
+    assert(!send_proto(f, r, 87, 0x8002, aap_Binding_fields, &binding));
+    drain(f);
+    assert(rtaa_receiver_bound_keys(r) == 1);
+    assert(!rtaa_receiver_key(r, 87, true, 1));
+    drain(f);
+    assert(!rtaa_receiver_touch(r, 0, 5, 100, 100, 1));
+    drain(f);
+    binding.keycodes_count = 3;
+    binding.keycodes[0] = 88;
+    binding.keycodes[1] = 85;
+    binding.keycodes[2] = 87;
+    assert(!send_proto(f, r, 87, 0x8002, aap_Binding_fields, &binding));
+    drain(f);
+    assert(f->message == 0x8003 && rtaa_receiver_bound_keys(r) == 7);
+    assert(!rtaa_receiver_key_repeat(r, 87, 2)); /* A retained key stays held. */
+    drain(f);
+    assert(!rtaa_receiver_touch(r, 1, 5, 100, 100, 2)); /* So does the gesture. */
+    drain(f);
+    /* A key leaving the binding is released before the acknowledgment. */
+    binding.keycodes_count = 1;
+    assert(!send_proto(f, r, 87, 0x8002, aap_Binding_fields, &binding));
+    size_t first = 4 + ((unsigned)f->writes[2] << 8) + f->writes[3];
+    assert(first < f->writes_size);
+    assert(!rtaa_parser_feed(&f->parser, f->writes, first, from_receiver, f));
+    pb_istream_t in = pb_istream_from_buffer(f->body, f->body_size);
+    aap_InputEvent event = aap_InputEvent_init_zero;
+    assert(f->message == 0x8001 && pb_decode(&in, aap_InputEvent_fields, &event) &&
+           event.button.buttons_count == 1 && event.button.buttons[0].keycode == 87 &&
+           !event.button.buttons[0].pressed);
+    assert(!rtaa_parser_feed(&f->parser, f->writes + first, f->writes_size - first, from_receiver,
+                             f));
+    f->writes_size = 0;
+    assert(f->message == 0x8003 && rtaa_receiver_bound_keys(r) == 2);
+    assert(rtaa_receiver_key(r, 87, true, 3) == RTAA_ENOTSUP);
+    assert(!rtaa_receiver_close_channel(r, RTAA_INPUT) && !rtaa_receiver_bound_keys(r));
+    drain(f);
+    open_channel(f, r, 87);
+    binding.keycodes[0] = 4; /* Not advertised. */
+    assert(send_proto(f, r, 87, 0x8002, aap_Binding_fields, &binding) == RTAA_EPROTO);
+    rtaa_receiver_destroy(r);
+    peer_free(&f->server);
+}
+static void test_video_focus(fixture *f)
+{
+    rtaa_receiver *r = create(f);
+    assert(rtaa_receiver_video_focus(NULL, true) == RTAA_ESTATE);
+    connect(f, r);
+    open_channel(f, r, 197);
+    assert(rtaa_receiver_video_focus(r, true) == RTAA_ESTATE && !f->writes_size);
+    aap_SetupRequest setup = { 3 };
+    assert(!send_proto(f, r, 197, 0x8000, aap_SetupRequest_fields, &setup));
+    drain(f);
+    open_channel(f, r, 87);
+    aap_Binding binding = aap_Binding_init_zero;
+    assert(!send_proto(f, r, 87, 0x8002, aap_Binding_fields, &binding));
+    drain(f);
+    assert(!rtaa_receiver_touch(r, 0, 5, 100, 100, 1));
+    drain(f);
+    const uint8_t projected[] = { 8, 1, 16, 1 }, native[] = { 8, 2, 16, 1 };
+    assert(!rtaa_receiver_video_focus(r, false));
+    drain(f);
+    assert(f->message == 0x8008 && f->body_size == sizeof(native) &&
+           !memcmp(f->body, native, sizeof(native)) && !f->focus_changes);
+    assert(rtaa_receiver_touch(r, 1, 5, 100, 100, 2) == RTAA_ESTATE); /* Already released. */
+    assert(!rtaa_receiver_video_focus(r, true));
+    drain(f);
+    assert(f->message == 0x8008 && f->body_size == sizeof(projected) &&
+           !memcmp(f->body, projected, sizeof(projected)) && !f->focus_changes);
+    f->write_error = RTAA_EIO;
+    assert(rtaa_receiver_video_focus(r, false) == RTAA_EIO &&
+           rtaa_receiver_state(r) == RTAA_FAILED);
+    rtaa_receiver_destroy(r);
+    peer_free(&f->server);
+}
 static void test_fragmented_microphone(fixture *f)
 {
     rtaa_receiver *r = create(f);
     connect(f, r);
     open_channel(f, r, 23);
+    const uint8_t mic_close[] = { 8, 0 };
     aap_MicOpen mic = { true, true, true, false, true, false, true, 8 };
     assert(!send_proto(f, r, 23, 0x8005, aap_MicOpen_fields, &mic));
     drain(f);
@@ -1164,10 +1276,29 @@ static void test_fragmented_microphone(fixture *f)
     old.session_id = 1;
     old.has_ack_count = true;
     old.ack_count = 1;
+    /* A late ACK for the retired stream must not free this stream's window. */
+    mic.max_unacked = 1;
+    assert(!send_message(f, r, 23, 0x8005, mic_close, sizeof(mic_close)));
+    drain(f);
+    assert(!send_proto(f, r, 23, 0x8004, aap_Ack_fields, &old) && !f->writes_size);
+    old.session_id = 2; /* Just closed, with one packet still in flight. */
+    assert(!send_proto(f, r, 23, 0x8004, aap_Ack_fields, &old) && !f->writes_size);
+    assert(!send_proto(f, r, 23, 0x8005, aap_MicOpen_fields, &mic));
+    drain(f);
+    assert(!rtaa_receiver_microphone(r, pcm, 2, 124));
+    drain(f);
+    assert(!send_proto(f, r, 23, 0x8004, aap_Ack_fields, &old));
+    assert(rtaa_receiver_microphone(r, pcm, 2, 125) == RTAA_AGAIN);
+    old.session_id = 3;
+    assert(!send_proto(f, r, 23, 0x8004, aap_Ack_fields, &old));
+    assert(!rtaa_receiver_microphone(r, pcm, 2, 126));
+    drain(f);
+    old.session_id = 4; /* Never opened. */
     assert(send_proto(f, r, 23, 0x8004, aap_Ack_fields, &old) == RTAA_EPROTO);
-    assert(f->closed == 1 && f->mic_changes == 4);
+    assert(f->closed == 1 && f->mic_changes == 6);
     rtaa_receiver_destroy(r);
     peer_free(&f->server);
+    mic.max_unacked = 8;
     r = create(f);
     connect(f, r);
     open_channel(f, r, 23);
@@ -1889,8 +2020,9 @@ int main(void)
     assert(rtaa_receiver_key(r, 4, true, 1) == RTAA_ENOTSUP && !f->writes_size);
     assert(!rtaa_receiver_touch(r, 0, 0, 1, 1, 1));
     drain(f);
-    assert(send_proto(f, r, 87, 0x8002, aap_Binding_fields, &binding) == RTAA_ESTATE);
-    assert(rtaa_receiver_state(r) == RTAA_FAILED && f->closed == 1);
+    assert(!send_proto(f, r, 87, 0x8002, aap_Binding_fields, &binding));
+    drain(f);
+    assert(f->message == 0x8003 && rtaa_receiver_state(r) == RTAA_CONNECTED && !f->closed);
     rtaa_receiver_destroy(r);
     peer_free(&f->server);
     r = create(f);
@@ -1911,7 +2043,8 @@ int main(void)
     assert(!f->writes_size && f->closed == 1);
     rtaa_receiver_destroy(r);
     peer_free(&f->server);
-    test_connection(f);
+    test_connection(f, RTAA_EIO);
+    test_connection(f, RTAA_EDETACHED);
     test_control_extensions(f);
     test_heartbeat_deadline(f);
     test_usb_startup(f, false, false);
@@ -1919,6 +2052,10 @@ int main(void)
     test_usb_startup(f, true, true);
     test_extension_rejection(f);
     test_fragmented_microphone(f);
+    test_microphone_setup(f, false);
+    test_microphone_setup(f, true);
+    test_rebinding(f);
+    test_video_focus(f);
     test_status_first_microphone(f);
     test_configurable_input_and_sensors(f);
     test_request_keyframe(f, true);
