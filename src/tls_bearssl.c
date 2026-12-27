@@ -448,7 +448,7 @@ static bool setup(rtaa_tls *t)
 
     br_ssl_client_init_full(&t->client, &t->verifier, &t->anchor, t->legacy_pin ? 0 : 1);
     br_ssl_engine_context *eng = &t->client.eng;
-    /* Match the Mbed TLS 3.6 certificate profile for RSA and SHA-2. */
+    /* Match the Mbed TLS 4.1 certificate profile for RSA and SHA-2. */
     br_x509_minimal_set_minrsa(&t->verifier, 256);
     for (int id = br_md5_ID; id < br_sha256_ID; ++id)
     {
@@ -485,7 +485,7 @@ int rtaa_tls_create(const rtaa_tls_config *c, rtaa_tls **out)
         return RTAA_EINVAL;
     *out = NULL;
     bool legacy;
-    if (!valid_tls_config(c, &legacy))
+    if (!valid_tls_config(c, &legacy) || !c->random)
         return RTAA_EINVAL;
     rtaa_tls *t = c->memory.allocate(c->memory.ctx, sizeof *t);
     if (!t)

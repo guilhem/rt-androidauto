@@ -32,7 +32,7 @@ The combined SDK is GPL-3.0-only because its AAP framing adaptation incorporates
 ## mbedTLS
 
 - Source: https://github.com/Mbed-TLS/mbedtls
-- Tested versions include 3.6.8 and 2.28.10.
+- Tested with Mbed TLS 4.1.2 and its bundled [TF-PSA-Crypto 1.1.2](https://github.com/Mbed-TLS/TF-PSA-Crypto).
 - Copyright The Mbed TLS Contributors.
 - Upstream source offers Apache-2.0 OR GPL-2.0-or-later; the Apache-2.0 route is compatible with the combined GPLv3 SDK.
 - External build dependency, not copied into this source directory. Preserve its notices and provide corresponding source with binary distributions as applicable. The simulated peer uses synthetic test-only identities from `tests/peer_certs.h`.

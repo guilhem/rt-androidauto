@@ -15,7 +15,7 @@ The parser accepts arbitrarily divided stream reads and bounds the ciphertext pa
 
 `receiver.c` owns protocol state: IDLE, VERSION, TLS, DISCOVERY, CONNECTED, CLOSING, CLOSED and FAILED. A successful TLS handshake sends AuthComplete; only then may discovery and channel traffic proceed. The service registry drives both discovery advertisements and incoming ID lookup. Channel open, AV setup, AV start and streaming are separate states. A media ACK uses the current AV session ID rather than a constant zero.
 
-The selected [TLS backend](tls-backends.md) owns a client context and bounded byte queues per receiver. The application supplies credentials, secure randomness and a trust policy. A fragment can carry multiple complete TLS records. The receiver rejects a trailing partial record to keep plaintext associated with its channel.
+The selected [TLS backend](tls-backends.md) owns a client context and bounded byte queues per receiver. The application supplies credentials and a trust policy. Randomness comes from PSA for Mbed TLS or a session callback for BearSSL. A fragment can carry multiple complete TLS records. The receiver rejects a trailing partial record to keep plaintext associated with its channel.
 
 Audio is PCM little-endian. Media uses 48 kHz/stereo/16-bit; System and Speech use 16 kHz/mono/16-bit. Sinks receive the actual data and timestamps. Their success means that the frame has been consumed or queued. A failure is fatal and is not acknowledged as success. Microphone transmission observes the peer's bounded unacked window and validates ACK session/count values.
 

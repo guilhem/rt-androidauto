@@ -2,9 +2,10 @@
  * The part of a C runtime that the portable tests need on Windows CE, on top
  * of coredll.dll. It is test scaffolding, not a runtime for a product. */
 #include <assert.h>
+#include <mbedtls/platform.h>
 #include <mbedtls/platform_time.h>
 #include <mbedtls/platform_util.h>
-#include <mbedtls/version.h>
+#include <psa/crypto.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -443,19 +444,22 @@ struct tm *mbedtls_platform_gmtime_r(const mbedtls_time_t *when, struct tm *out)
     *out = (struct tm){ .tm_mday = 1, .tm_year = 126, .tm_wday = 4 };
     return out;
 }
-#if defined(MBEDTLS_PLATFORM_MS_TIME_ALT) && MBEDTLS_VERSION_MAJOR >= 3
 mbedtls_ms_time_t mbedtls_ms_time(void)
 {
     return (mbedtls_ms_time_t)TEST_TIME * 1000;
 }
-#endif
 
-/* mbedTLS MBEDTLS_ENTROPY_HARDWARE_ALT. SYNTHETIC AND PREDICTABLE: it exists
- * so the tests run the same way each time. It is not a random source. */
-int mbedtls_hardware_poll(void *context, unsigned char *out, size_t size, size_t *produced)
+/* TF-PSA-Crypto MBEDTLS_PSA_DRIVER_GET_ENTROPY. SYNTHETIC AND PREDICTABLE: it
+ * exists so the tests run the same way each time. It is not a random source.
+ * psa_entropy.c uses the switch to check the failure path. */
+int rtaa_test_entropy_fails, rtaa_test_entropy_calls;
+int mbedtls_platform_get_entropy(psa_driver_get_entropy_flags_t flags, size_t *estimate_bits,
+                                 unsigned char *out, size_t size)
 {
     static uint32_t state = 0x52544141;
-    (void)context;
+    ++rtaa_test_entropy_calls;
+    if (flags || rtaa_test_entropy_fails)
+        return PSA_ERROR_INSUFFICIENT_ENTROPY;
     for (size_t i = 0; i < size; ++i)
     {
         state ^= state << 13;
@@ -463,6 +467,6 @@ int mbedtls_hardware_poll(void *context, unsigned char *out, size_t size, size_t
         state ^= state << 5;
         out[i] = (unsigned char)state;
     }
-    *produced = size;
+    *estimate_bits = 8 * size;
     return 0;
 }

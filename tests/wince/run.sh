@@ -8,7 +8,7 @@ set -eu
 : "${COREDLL_DEF:?coredll.def from wince-sdk}"
 : "${QEMU:?qemu-mipsel executable}"
 : "${CERUN:?cerun built for mipsel}"
-: "${MBEDTLS_SOURCE:?Mbed TLS source tree}"
+: "${MBEDTLS_SOURCE:?Mbed TLS 4.1 source tree}"
 backend=${TLS_BACKEND:-mbedtls}
 case $backend in
 mbedtls) ;;
@@ -65,7 +65,12 @@ compile() {
             exec "$CC" -target mipsel-pc-wince6.0-gnu -march=mips2 -Os -std=c11 \
                 -ffreestanding -nostdlibinc -ffunction-sections -fdata-sections \
                 -DMBEDTLS_CONFIG_FILE="\"rtaa_wince_mbedtls.h\"" \
+                -DTF_PSA_CRYPTO_CONFIG_FILE="\"rtaa_wince_psa_crypto.h\"" \
                 -I"$HARNESS/include" -I"$ROOT/config" -I"$MBED/include" -I"$MBED/library" \
+                -I"$MBED/tf-psa-crypto/include" -I"$MBED/tf-psa-crypto/drivers/builtin/include" \
+                -I"$MBED/tf-psa-crypto/drivers/builtin/src" -I"$MBED/tf-psa-crypto/core" \
+                -I"$MBED/tf-psa-crypto/dispatch" -I"$MBED/tf-psa-crypto/platform" \
+                -I"$MBED/tf-psa-crypto/utilities" -I"$MBED/tf-psa-crypto/extras" \
                 -I"$BUILD" $FLAGS -c "$1" -o "$OUT/${1##*/}.obj"
         ' compile
 }
@@ -83,7 +88,10 @@ fi
 
 compile crt "-fno-builtin $warnings" "$harness/crt.c"
 compile mbedtls "" "$MBEDTLS_SOURCE"/library/*.c
-libraries="$build/mbedtls/*.obj"
+tfpsa=$MBEDTLS_SOURCE/tf-psa-crypto
+compile tfpsa "" "$tfpsa"/core/*.c "$tfpsa"/platform/*.c "$tfpsa"/utilities/*.c \
+    "$tfpsa"/extras/*.c "$tfpsa"/drivers/builtin/src/*.c
+libraries="$build/mbedtls/*.obj $build/tfpsa/*.obj"
 if [ "$backend" = bearssl ]; then
     list=$build/bearssl.list
     find "$BEARSSL_SOURCE/src" -name '*.c' | sort >"$list"
@@ -117,8 +125,17 @@ compile selftest "$warnings" "$harness/selftest.c"
 link selftest "$build"/selftest/*.obj
 run selftest
 
+compile psa_entropy "$warnings" "$harness/psa_entropy.c"
+# shellcheck disable=SC2086
+link psa_entropy "$build"/psa_entropy/*.obj $libraries
+run psa_entropy
+
 for name in "$@"; do
-    compile "test_$name" "$sdk_flags" "tests/test_$name.c"
+    flags=$sdk_flags
+    case $backend:$name in
+    bearssl:tls | bearssl:receiver) flags="$flags -DRTAA_TEST_BEARSSL" ;;
+    esac
+    compile "test_$name" "$flags" "tests/test_$name.c"
     # shellcheck disable=SC2086
     link "test_$name" "$build/test_$name"/*.obj "$build"/sdk/*.obj $libraries
     run "test_$name"

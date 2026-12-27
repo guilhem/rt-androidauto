@@ -17,7 +17,7 @@ Public headers are compiled in separate C and C++ translation units. The Python 
 
 ## Reproduction
 
-Set `MBEDTLS_SOURCE` to an extracted Mbed TLS 3.6.8 release. See the [backend options](tls-backends.md) and [Windows CE MIPS test harness](../tests/wince/testing.md).
+Set `MBEDTLS_SOURCE` to an extracted Mbed TLS 4.1.2 release. See the [backend options](tls-backends.md) and [Windows CE MIPS test harness](../tests/wince/testing.md).
 
 ```sh
 cmake -S . -B build -DRTAA_MBEDTLS_SOURCE="$MBEDTLS_SOURCE" -DCMAKE_BUILD_TYPE=Debug
@@ -37,7 +37,7 @@ cmake -S . -B build-d213 -G Ninja '-DCMAKE_TOOLCHAIN_FILE=C:/Project/Carplay/rt-
 cmake --build build-d213 -j8
 ```
 
-This command builds the SDK, RT-Thread port and client-only mbedTLS static archives. For a complete D213 target build, use the Luban-Lite product profiles, which link the shared application and the BSP's mbedTLS implementation and verify the bootloader, NAND image and OTA CPIO. See the [product build and board acceptance guide](luban-lite-integration.md).
+This command builds the SDK, RT-Thread port and client-only mbedTLS static archives. A complete D213 build requires a board package that supplies Mbed TLS 4.1 and TF-PSA-Crypto with a platform entropy driver and a working UTC clock. See the [product build and board acceptance guide](luban-lite-integration.md).
 
 ## Remaining validation
 

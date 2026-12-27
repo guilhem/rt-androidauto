@@ -4,13 +4,7 @@
 #define RTAA_TEST_PEER_H
 #include "rtaa/tls.h"
 #include <mbedtls/ssl.h>
-#include <mbedtls/entropy.h>
-#include <mbedtls/ctr_drbg.h>
-#include <mbedtls/sha256.h>
-#include <mbedtls/version.h>
-#if defined(MBEDTLS_USE_PSA_CRYPTO)
 #include <psa/crypto.h>
-#endif
 #include "peer_certs.h"
 #include <assert.h>
 #include <stdlib.h>
@@ -21,8 +15,6 @@ typedef struct
     mbedtls_ssl_config conf;
     mbedtls_x509_crt cert, ca;
     mbedtls_pk_context key;
-    mbedtls_entropy_context entropy;
-    mbedtls_ctr_drbg_context rng;
     uint8_t input[65536], output[65536], hash[32];
     size_t input_size, output_size;
     bool ready;
@@ -61,36 +53,22 @@ static void peer_init(peer *s)
     mbedtls_x509_crt_init(&s->cert);
     mbedtls_x509_crt_init(&s->ca);
     mbedtls_pk_init(&s->key);
-    mbedtls_entropy_init(&s->entropy);
-    mbedtls_ctr_drbg_init(&s->rng);
-#if defined(MBEDTLS_USE_PSA_CRYPTO)
     assert(psa_crypto_init() == PSA_SUCCESS);
-#endif
-    assert(!mbedtls_ctr_drbg_seed(&s->rng, mbedtls_entropy_func, &s->entropy,
-                                  (const uint8_t *)"rtaa-test", 9));
     assert(!mbedtls_x509_crt_parse(&s->cert, (const uint8_t *)test_server_pem,
                                    sizeof(test_server_pem)));
     assert(!mbedtls_x509_crt_parse(&s->ca, (const uint8_t *)test_ca_pem, sizeof(test_ca_pem)));
     assert(!mbedtls_ssl_config_defaults(&s->conf, MBEDTLS_SSL_IS_SERVER,
                                         MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT));
-#if MBEDTLS_VERSION_MAJOR >= 3
-    assert(!mbedtls_pk_parse_key(&s->key, (const uint8_t *)test_server_key,
-                                 sizeof(test_server_key), NULL, 0, mbedtls_ctr_drbg_random,
-                                 &s->rng));
-    assert(!mbedtls_sha256(s->cert.raw.p, s->cert.raw.len, s->hash, 0));
-    mbedtls_ssl_conf_min_tls_version(&s->conf, MBEDTLS_SSL_VERSION_TLS1_2);
-    mbedtls_ssl_conf_max_tls_version(&s->conf, MBEDTLS_SSL_VERSION_TLS1_2);
-#else
     assert(!mbedtls_pk_parse_key(&s->key, (const uint8_t *)test_server_key,
                                  sizeof(test_server_key), NULL, 0));
-    assert(!mbedtls_sha256_ret(s->cert.raw.p, s->cert.raw.len, s->hash, 0));
-    mbedtls_ssl_conf_min_version(&s->conf, 3, 3);
-    mbedtls_ssl_conf_max_version(&s->conf, 3, 3);
-#endif
+    size_t hash_size;
+    assert(psa_hash_compute(PSA_ALG_SHA_256, s->cert.raw.p, s->cert.raw.len, s->hash,
+                            sizeof(s->hash), &hash_size) == PSA_SUCCESS);
+    mbedtls_ssl_conf_min_tls_version(&s->conf, MBEDTLS_SSL_VERSION_TLS1_2);
+    mbedtls_ssl_conf_max_tls_version(&s->conf, MBEDTLS_SSL_VERSION_TLS1_2);
     /* mTLS: every successful test handshake proves the client identity to the server. */
     mbedtls_ssl_conf_authmode(&s->conf, MBEDTLS_SSL_VERIFY_REQUIRED);
     mbedtls_ssl_conf_ca_chain(&s->conf, &s->ca, NULL);
-    mbedtls_ssl_conf_rng(&s->conf, mbedtls_ctr_drbg_random, &s->rng);
     assert(!mbedtls_ssl_conf_own_cert(&s->conf, &s->cert, &s->key));
     assert(!mbedtls_ssl_setup(&s->ssl, &s->conf));
     mbedtls_ssl_set_bio(&s->ssl, s, peer_send, peer_recv, NULL);
@@ -102,8 +80,6 @@ static void peer_free(peer *s)
     mbedtls_x509_crt_free(&s->cert);
     mbedtls_x509_crt_free(&s->ca);
     mbedtls_pk_free(&s->key);
-    mbedtls_ctr_drbg_free(&s->rng);
-    mbedtls_entropy_free(&s->entropy);
 }
 static int peer_step(peer *s)
 {
@@ -127,6 +103,14 @@ static int pin(void *ctx, const uint8_t hash[32])
 {
     return memcmp(((peer *)ctx)->hash, hash, 32);
 }
+#ifdef RTAA_TEST_BEARSSL
+/* Only BearSSL takes randomness from the caller. */
+static int test_random(void *ctx, uint8_t *data, size_t size)
+{
+    (void)ctx;
+    return psa_generate_random(data, size) != PSA_SUCCESS;
+}
+#endif
 static rtaa_tls_config tls_config(peer *s)
 {
     rtaa_tls_config c = { 0 };
@@ -138,8 +122,9 @@ static rtaa_tls_config tls_config(peer *s)
     c.ca = (const uint8_t *)test_ca_pem;
     c.ca_size = sizeof(test_ca_pem);
     c.trust_policy = RTAA_TLS_CERT_PINNING;
-    c.random = mbedtls_ctr_drbg_random;
-    c.random_ctx = &s->rng;
+#ifdef RTAA_TEST_BEARSSL
+    c.random = test_random;
+#endif
     c.peer_fingerprint = pin;
     c.peer_ctx = s;
     return c;

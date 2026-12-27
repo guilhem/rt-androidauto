@@ -12,6 +12,16 @@ static size_t read_ca(uint8_t *buffer, size_t capacity)
     buffer[size] = 0;
     return size + 1;
 }
+#ifndef RTAA_TEST_BEARSSL
+static int refused_random(void *ctx, uint8_t *data, size_t size)
+{
+    (void)ctx;
+    (void)data;
+    (void)size;
+    assert(!"Mbed TLS must not accept a caller RNG");
+    return -1;
+}
+#endif
 static void test_trust_policies(void)
 {
     peer *s = calloc(1, sizeof(*s));
@@ -62,6 +72,18 @@ static void test_trust_policies(void)
     c.ca_size = ca_size;
     assert(!rtaa_tls_create(&c, &tls));
     rtaa_tls_destroy(tls);
+
+    c = tls_config(s);
+#ifdef RTAA_TEST_BEARSSL
+    c.random = NULL;
+    assert(rtaa_tls_create(&c, &tls) == RTAA_EINVAL && !tls);
+#else
+    c.random = refused_random;
+    assert(rtaa_tls_create(&c, &tls) == RTAA_EINVAL && !tls);
+    c.random = NULL;
+    c.random_ctx = s;
+    assert(rtaa_tls_create(&c, &tls) == RTAA_EINVAL && !tls);
+#endif
     peer_free(s);
     free(s);
 }
@@ -102,7 +124,13 @@ static void expect_handshake(peer *s, const rtaa_tls_config *c, int expected)
     if (expected == RTAA_OK)
         assert(s->ready && !mbedtls_ssl_get_verify_result(&s->ssl));
     else
+    {
         assert(rtaa_tls_encrypt(t, (const uint8_t *)"x", 1) == RTAA_ESTATE);
+        /* A rejection always reports why, even without the peer fields. */
+        rtaa_tls_diagnostics diagnostics;
+        assert(!rtaa_tls_get_diagnostics(t, &diagnostics));
+        assert(diagnostics.verify_flags && diagnostics.verify_flags != UINT32_MAX);
+    }
     rtaa_tls_destroy(t);
     peer_free(s);
 }
@@ -229,17 +257,17 @@ static void test_gal_ciphersuites(void)
         else
             assert(suite == 0x00ff); /* renegotiation_info signalling value */
     }
-#if defined(MBEDTLS_GCM_C)
+#if defined(PSA_WANT_ALG_GCM)
     assert(gcm);
 #endif
-#if defined(MBEDTLS_CHACHAPOLY_C)
+#if defined(PSA_WANT_ALG_CHACHA20_POLY1305)
     assert(chacha);
 #endif
     rtaa_tls_destroy(t);
     peer_free(s);
     free(s);
 }
-#if defined(MBEDTLS_CHACHAPOLY_C)
+#if defined(PSA_WANT_ALG_CHACHA20_POLY1305)
 static void test_chacha_handshake(void)
 {
     static const int suites[] = { MBEDTLS_TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256, 0 };
@@ -310,11 +338,9 @@ int main(void)
     test_identity();
     test_gal_ciphersuites();
     test_rejected_server(test_sha1_server_pem, false, false);
-#if defined(MBEDTLS_HAVE_TIME_DATE)
     test_rejected_server(test_expired_server_pem, true, false);
     test_rejected_server(test_future_server_pem, false, true);
-#endif
-#if defined(MBEDTLS_CHACHAPOLY_C)
+#if defined(PSA_WANT_ALG_CHACHA20_POLY1305)
     test_chacha_handshake();
 #endif
     rtaa_tls *t = (rtaa_tls *)(uintptr_t)1;

@@ -55,8 +55,7 @@ jobs:
         tls: [source, system, bearssl]
     steps:
       - uses: actions/checkout@v4
-      - if: matrix.tls != 'system'
-        run: sh .github/mbedtls.sh
+      - run: sh .github/mbedtls.sh
       - if: matrix.tls == 'bearssl'
         run: |
           mkdir -p .deps/bearssl
@@ -64,12 +63,16 @@ jobs:
           echo "6705bba1714961b41a728dfc5debbe348d2966c117649392f8c8139efc83ff14  bear.tar.gz" | sha256sum -c -
           tar -xzf bear.tar.gz --strip-components=1 -C .deps/bearssl
       - if: matrix.tls == 'system'
-        run: sudo apt-get update && sudo apt-get install -y libmbedtls-dev
+        run: |
+          cmake -S .deps/mbedtls -B .deps/build -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DENABLE_PROGRAMS=OFF -DENABLE_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX="$PWD/.deps/system"
+          cmake --build .deps/build --target install -j4
+          echo "CMAKE_PREFIX_PATH=$PWD/.deps/system" >> "$GITHUB_ENV"
+          echo "LIBRARY_PATH=$PWD/.deps/system/lib" >> "$GITHUB_ENV"
       - name: Build, relocate and consume the SDK
         run: |
           options=()
           if [ -d .deps/bearssl ]; then options+=(-DRTAA_TLS_BACKEND=bearssl "-DRTAA_BEARSSL_SOURCE=$PWD/.deps/bearssl"); fi
-          if [ -d .deps/mbedtls ]; then options+=("-DRTAA_MBEDTLS_SOURCE=$PWD/.deps/mbedtls"); fi
+          if [ ! -d .deps/system ]; then options+=("-DRTAA_MBEDTLS_SOURCE=$PWD/.deps/mbedtls"); fi
           cmake -S . -B build -DCMAKE_INSTALL_LIBDIR=lib -DRTAA_SHARED=${{ matrix.shared }} "${options[@]}"
           cmake --build build -j4
           ctest --test-dir build --output-on-failure

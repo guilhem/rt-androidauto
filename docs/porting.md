@@ -12,9 +12,9 @@ Create one receiver with a service registry, desired geometry, media callbacks, 
 
 ## TLS and credentials
 
-A CMake parent that already builds Mbed TLS 3.6 or 2.28 can set `RTAA_MBEDTLS_TARGET` to that target before adding the SDK. The target must export its headers and configuration definitions and provide the TLS, X.509 and crypto symbols. This lets both protocol libraries in one process share one TLS configuration. Standalone builds retain the source-directory and system-library options.
+A CMake parent that already builds Mbed TLS 4.1 can set `RTAA_MBEDTLS_TARGET` to that target before adding the SDK. The target must export its headers and configuration definitions and provide the TLS, X.509 and crypto symbols. This lets both protocol libraries in one process share one TLS configuration. Standalone builds retain the source-directory and system-library options.
 
-See [TLS backends](tls-backends.md) for BearSSL and the tested Mbed TLS versions. The library is supplied by the platform or by `RTAA_MBEDTLS_SOURCE`. `config/rtaa_mbedtls.h` is a small client-only profile compiled during the D213 SDK check. It has no socket, filesystem or entropy implementation. Provision a cryptographically secure random callback; do not use `rand`, a tick counter or a fixed seed.
+For Mbed TLS, use the matching TF-PSA-Crypto library and leave both session random fields null. The [embedded profiles](tls-backends.md) require a platform entropy driver and UTC clock. For BearSSL, provide a cryptographically secure session random callback.
 
 `rtaa_tls_create` requires a matching private key and certificate. PEM lengths include the trailing NUL. Use an application credential provider to load these bytes and keep secrets out of logs and Git. The selected TLS backend retains the identity; application configuration pointers still need a well-defined lifetime. Destroy the receiver on disconnect; TLS state and byte queues are zeroed during destruction.
 

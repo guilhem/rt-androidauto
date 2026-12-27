@@ -6,10 +6,10 @@ This C11 library lets firmware developers receive Android Auto video, audio and 
 
 ## Install the Linux SDK
 
-Use CMake 3.20+, a C11 compiler and an extracted [Mbed TLS 3.6.8 release archive](https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-3.6.8). Set `MBEDTLS_SOURCE` to its absolute source directory. CMake does not download dependencies.
+Use CMake 3.21+, a C11 compiler and an extracted [Mbed TLS 4.1.2 release archive](https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-4.1.2). Use the release tarball that includes `tf-psa-crypto/` and `framework/`. Set `MBEDTLS_SOURCE` to its absolute source directory. CMake does not download dependencies.
 
 ```sh
-cmake -S . -B build/sdk -DRTAA_TESTS=OFF -DRTAA_MBEDTLS_SOURCE="$MBEDTLS_SOURCE" -DCMAKE_INSTALL_PREFIX="$PWD/prefix"
+cmake -S . -B build/sdk -DCMAKE_INSTALL_LIBDIR=lib -DRTAA_TESTS=OFF -DRTAA_MBEDTLS_SOURCE="$MBEDTLS_SOURCE" -DCMAKE_INSTALL_PREFIX="$PWD/prefix"
 cmake --build build/sdk --target install -j4
 cmake -S examples/installed -B build/consumer -DCMAKE_PREFIX_PATH="$PWD/prefix"
 cmake --build build/consumer
@@ -28,7 +28,7 @@ The D213 Linux `compat` profile opened USB video and media channels with Android
 
 ## Select BearSSL
 
-CMake defaults to Mbed TLS. To build the library with [BearSSL 0.6](https://bearssl.org/) alone, set `BEARSSL_SOURCE` to its absolute source directory and use a separate build directory.
+CMake defaults to Mbed TLS 4.1. To build the library with [BearSSL 0.6](https://bearssl.org/) alone, set `BEARSSL_SOURCE` to its absolute source directory and use a separate build directory.
 
 ```sh
 cmake -S . -B build/bear -DRTAA_TLS_BACKEND=bearssl -DRTAA_BEARSSL_SOURCE="$BEARSSL_SOURCE" -DRTAA_TESTS=OFF
@@ -39,7 +39,7 @@ The same `rtandroidauto::core` target exposes the [public TLS interface](include
 
 ## Build and test
 
-Both test suites require Mbed TLS for the simulated phone and a C++ compiler for the public header check. Add `-DRTAA_TLS_BACKEND=bearssl -DRTAA_BEARSSL_SOURCE="$BEARSSL_SOURCE"` to the configure command to test BearSSL in a fresh directory.
+Both test suites require Mbed TLS 4.1 for the simulated phone and a C++ compiler for the public header check. Add `-DRTAA_TLS_BACKEND=bearssl -DRTAA_BEARSSL_SOURCE="$BEARSSL_SOURCE"` to the configure command to test BearSSL in a fresh directory.
 
 ```sh
 cmake -S . -B build -DRTAA_MBEDTLS_SOURCE="$MBEDTLS_SOURCE" -DCMAKE_BUILD_TYPE=Debug
@@ -61,6 +61,11 @@ python scripts/verify-protocol.py --upstream /path/to/references/open-android-au
 The schema oracle requires upstream commit `61eab61c5f9968154ff1a80faa8c0a427b208479`. CI pins the schema and TLS dependency revisions.
 
 ## Integration API
+
+**Migrating from Mbed TLS 2.x or 3.x** — rebuild with 4.1 and leave both
+`rtaa_tls_config.random` and `random_ctx` null. The [PSA platform configuration](docs/tls-backends.md)
+now owns entropy. BearSSL still requires the callback. See the [Windows CE MIPS
+test harness](tests/wince/testing.md) for a reproducible emulation run.
 
 Start with `include/rtaa/core.h`, `include/rtaa/tls.h` and `include/rtaa/receiver.h`. Supply a bounded byte transport, credentials, secure randomness, an explicit peer trust policy and actual media sinks. Register each enabled service with its advertised channel ID and message capacity. The receiver resolves incoming IDs through this registry, including noncontiguous IDs above 127. A role's ordinal is never its wire channel ID.
 

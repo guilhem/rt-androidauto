@@ -7,13 +7,13 @@
 ## 安装 Linux SDK
 
 ```sh
-cmake -S . -B build/sdk -DRTAA_TESTS=OFF -DRTAA_MBEDTLS_SOURCE=/path/to/mbedtls-2.28 -DCMAKE_INSTALL_PREFIX="$PWD/prefix"
+cmake -S . -B build/sdk -DCMAKE_INSTALL_LIBDIR=lib -DRTAA_TESTS=OFF -DRTAA_MBEDTLS_SOURCE=/path/to/mbedtls-4.1 -DCMAKE_INSTALL_PREFIX="$PWD/prefix"
 cmake --build build/sdk --target install -j4
 cmake -S examples/installed -B build/consumer -DCMAKE_PREFIX_PATH="$PWD/prefix"
 cmake --build build/consumer
 ```
 
-[独立应用示例](examples/installed) 只使用公开头文件。链接 `rtandroidauto::core` 或执行 `PKG_CONFIG_PATH=$PWD/prefix/lib/pkgconfig pkg-config --cflags --libs rtandroidauto`。Linux 默认静态，`-DRTAA_SHARED=ON` 构建动态库。不指定 `RTAA_MBEDTLS_SOURCE` 时使用系统 mbedTLS 2.28。上层工程可传 `RTAA_MBEDTLS_TARGET` 并关闭 `RTAA_INSTALL`；如需安装静态包，则开启安装并提供 `RTAA_MBEDTLS_PACKAGE` 和 `RTAA_MBEDTLS_PC_LIBS`。作为子工程时测试和安装默认关闭。
+[独立应用示例](examples/installed) 只使用公开头文件。链接 `rtandroidauto::core` 或执行 `PKG_CONFIG_PATH=$PWD/prefix/lib/pkgconfig pkg-config --cflags --libs rtandroidauto`。Linux 默认静态，`-DRTAA_SHARED=ON` 构建动态库。不指定 `RTAA_MBEDTLS_SOURCE` 时使用系统 mbedTLS 4.1。上层工程可传 `RTAA_MBEDTLS_TARGET` 并关闭 `RTAA_INSTALL`；如需安装静态包，则开启安装并提供 `RTAA_MBEDTLS_PACKAGE` 和 `RTAA_MBEDTLS_PC_LIBS`。作为子工程时测试和安装默认关闭。
 
 见[格式与 Doxygen 检查](docs/code-formatting.md)。`rtaa_version_string()` 和 `rtaa_build_git_sha()` 返回静态字符串。源码归档构建时提供 `RTAA_SOURCE_REVISION`，否则返回 `unknown`。SDK、AAP、产品 IPC 分别版本化。0.x 不承诺跨版本 API/ABI 兼容，请重新编译消费者。
 
@@ -25,10 +25,10 @@ SDK 支持有界重连、按键重复与长按，以及最多五个并发触点�
 
 ## 构建与验证
 
-准备 CMake 3.20+、C11 编译器和本地 mbedTLS 2.28.10 源码目录。构建过程不会联网下载依赖。
+准备 CMake 3.21+、C11 编译器和本地 mbedTLS 4.1.2 源码目录。构建过程不会联网下载依赖。
 
 ```sh
-cmake -S . -B build -DRTAA_MBEDTLS_SOURCE=/path/to/mbedtls-2.28.10 -DCMAKE_BUILD_TYPE=Debug
+cmake -S . -B build -DRTAA_MBEDTLS_SOURCE=/path/to/mbedtls-4.1.2 -DCMAKE_BUILD_TYPE=Debug
 cmake --build build -j4
 ctest --test-dir build --output-on-failure
 ```

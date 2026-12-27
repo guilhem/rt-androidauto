@@ -3,6 +3,8 @@
  * @brief Nonblocking TLS 1.2 client with a build-time choice of Mbed TLS or BearSSL.
  *
  * Serialize operations on each session. Callbacks must not reenter it.
+ * Unless PSA is built for threading, serialize all uses of PSA and Mbed TLS
+ * across sessions and other users in the process.
  * The caller retains ownership of all I/O buffers. No fallback credentials
  * or compiled-in private keys are provided.
  */
@@ -77,6 +79,9 @@ void rtaa_secure_clear(void *data, size_t size);
      * key. Credential buffers and hostname are borrowed during creation only.
      * Keep callbacks and their contexts valid through destruction.
      *
+     * Mbed TLS 4.1 uses process-wide PSA randomness. Both random and random_ctx
+     * must be NULL. Session destruction leaves the shared PSA state active.
+     * BearSSL requires a secure random callback.
      * BearSSL accepts one RSA identity, one CA and individual DER objects of
      * up to 8192 bytes. CA modes require a working UTC clock.
      *
@@ -92,7 +97,7 @@ typedef struct
     const uint8_t *certificate, *private_key, *ca;
     size_t certificate_size, private_key_size, ca_size;
     rtaa_tls_trust_policy trust_policy;
-    /** @brief Supply cryptographically secure random bytes.
+    /** @brief Supply cryptographically secure random bytes for BearSSL only.
          * @param ctx Borrowed random_ctx.
          * @param[out] data Destination valid only during the callback.
          * @param size Exact byte count requested.

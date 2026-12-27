@@ -8,17 +8,15 @@
 #include <mbedtls/oid.h>
 #include <mbedtls/ssl_ciphersuites.h>
 #include <mbedtls/pk.h>
-#include <mbedtls/sha256.h>
 #include <mbedtls/platform_util.h>
 #include <mbedtls/version.h>
-#if defined(MBEDTLS_USE_PSA_CRYPTO)
 #include <psa/crypto.h>
-#endif
 
-#if MBEDTLS_VERSION_NUMBER < 0x021c0000 ||                                           \
-    (MBEDTLS_VERSION_NUMBER >= 0x03000000 && MBEDTLS_VERSION_NUMBER < 0x03060000) || \
-    MBEDTLS_VERSION_NUMBER >= 0x03070000
-#error "rt-androidauto requires mbedTLS 2.28.x or 3.6.x headers and matching libraries"
+#if MBEDTLS_VERSION_NUMBER < 0x04010000 || MBEDTLS_VERSION_NUMBER >= 0x04020000
+#error "rt-androidauto requires mbedTLS 4.1.x headers and matching libraries"
+#endif
+#if !defined(MBEDTLS_HAVE_TIME_DATE)
+#error "rt-androidauto requires MBEDTLS_HAVE_TIME_DATE to reject expired certificates"
 #endif
 
 #define QUEUE_SIZE (RTAA_FRAME_MAX * 2u)
@@ -37,22 +35,14 @@ void rtaa_secure_clear(void *data, size_t size)
     if (data && size)
         mbedtls_platform_zeroize(data, size);
 }
+/* Mbed TLS skips the suites that the build does not provide. */
 static const int android_auto_ciphersuites[] = {
-#if defined(MBEDTLS_KEY_EXCHANGE_ECDHE_RSA_ENABLED) && defined(MBEDTLS_AES_C) && \
-    defined(MBEDTLS_GCM_C)
-    MBEDTLS_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, MBEDTLS_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
-#endif
-#if defined(MBEDTLS_KEY_EXCHANGE_ECDHE_ECDSA_ENABLED) && defined(MBEDTLS_AES_C) && \
-    defined(MBEDTLS_GCM_C)
+    MBEDTLS_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+    MBEDTLS_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
     MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
     MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
-#endif
-#if defined(MBEDTLS_KEY_EXCHANGE_ECDHE_RSA_ENABLED) && defined(MBEDTLS_CHACHAPOLY_C)
     MBEDTLS_TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
-#endif
-#if defined(MBEDTLS_KEY_EXCHANGE_ECDHE_ECDSA_ENABLED) && defined(MBEDTLS_CHACHAPOLY_C)
     MBEDTLS_TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
-#endif
     0
 };
 struct rtaa_tls
@@ -94,19 +84,9 @@ static int receive_bytes(void *ctx, unsigned char *p, size_t size)
 }
 static int certificate_sha256(const mbedtls_x509_crt *crt, uint8_t hash[32])
 {
-#if MBEDTLS_VERSION_MAJOR >= 3
-    return mbedtls_sha256(crt->raw.p, crt->raw.len, hash, 0);
-#else
-    return mbedtls_sha256_ret(crt->raw.p, crt->raw.len, hash, 0);
-#endif
-}
-static bool certificate_is_ca(const mbedtls_x509_crt *crt)
-{
-#if MBEDTLS_VERSION_MAJOR >= 3
-    return mbedtls_x509_crt_get_ca_istrue(crt) == 1;
-#else
-    return crt->ca_istrue != 0;
-#endif
+    size_t size;
+    return psa_hash_compute(PSA_ALG_SHA_256, crt->raw.p, crt->raw.len, hash, 32, &size) !=
+           PSA_SUCCESS;
 }
 static bool name_has_organization(const mbedtls_x509_name *name, const char *expected)
 {
@@ -154,7 +134,8 @@ int rtaa_tls_create(const rtaa_tls_config *c, rtaa_tls **out)
         return RTAA_EINVAL;
     *out = NULL;
     bool legacy_pin;
-    if (!valid_tls_config(c, &legacy_pin))
+    /* Mbed TLS 4 always draws from the PSA generator: a caller RNG cannot be honoured. */
+    if (!valid_tls_config(c, &legacy_pin) || c->random || c->random_ctx)
         return RTAA_EINVAL;
     rtaa_tls *t = c->memory.allocate(c->memory.ctx, sizeof(*t));
     if (!t)
@@ -167,44 +148,23 @@ int rtaa_tls_create(const rtaa_tls_config *c, rtaa_tls **out)
     mbedtls_x509_crt_init(&t->certificate);
     mbedtls_x509_crt_init(&t->ca);
     mbedtls_pk_init(&t->key);
-    int rc = 0;
-#if defined(MBEDTLS_USE_PSA_CRYPTO)
-    rc = (int)psa_crypto_init();
-#endif
+    int rc = (int)psa_crypto_init();
     if (!rc)
         rc = mbedtls_x509_crt_parse(&t->certificate, c->certificate, c->certificate_size);
-#if MBEDTLS_VERSION_MAJOR >= 3
-    if (!rc)
-        rc = mbedtls_pk_parse_key(&t->key, c->private_key, c->private_key_size, NULL, 0, c->random,
-                                  c->random_ctx);
-    if (!rc)
-        rc = mbedtls_pk_check_pair(&t->certificate.pk, &t->key, c->random, c->random_ctx);
-#else
     if (!rc)
         rc = mbedtls_pk_parse_key(&t->key, c->private_key, c->private_key_size, NULL, 0);
     if (!rc)
         rc = mbedtls_pk_check_pair(&t->certificate.pk, &t->key);
-#endif
     if (!rc)
         rc = mbedtls_ssl_config_defaults(&t->conf, MBEDTLS_SSL_IS_CLIENT,
                                          MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT);
     if (!rc)
     {
-#if MBEDTLS_VERSION_MAJOR >= 3
         mbedtls_ssl_conf_min_tls_version(&t->conf, MBEDTLS_SSL_VERSION_TLS1_2);
         mbedtls_ssl_conf_max_tls_version(&t->conf, MBEDTLS_SSL_VERSION_TLS1_2);
-#else
-        mbedtls_ssl_conf_min_version(&t->conf, MBEDTLS_SSL_MAJOR_VERSION_3,
-                                     MBEDTLS_SSL_MINOR_VERSION_3);
-        mbedtls_ssl_conf_max_version(&t->conf, MBEDTLS_SSL_MAJOR_VERSION_3,
-                                     MBEDTLS_SSL_MINOR_VERSION_3);
-#endif
         if (c->trust_policy == RTAA_TLS_ANDROID_AUTO_CA)
             mbedtls_ssl_conf_ciphersuites(&t->conf, android_auto_ciphersuites);
-        mbedtls_ssl_conf_authmode(&t->conf, c->trust_policy == RTAA_TLS_CA_HOSTNAME
-                                                ? MBEDTLS_SSL_VERIFY_REQUIRED
-                                                : MBEDTLS_SSL_VERIFY_OPTIONAL);
-        mbedtls_ssl_conf_rng(&t->conf, c->random, c->random_ctx);
+        mbedtls_ssl_conf_authmode(&t->conf, MBEDTLS_SSL_VERIFY_REQUIRED);
 #if defined(MBEDTLS_SSL_RENEGOTIATION)
         mbedtls_ssl_conf_renegotiation(&t->conf, MBEDTLS_SSL_RENEGOTIATION_DISABLED);
 #endif
@@ -220,7 +180,8 @@ int rtaa_tls_create(const rtaa_tls_config *c, rtaa_tls **out)
             {
                 uint8_t hash[32];
                 if (t->ca.next || certificate_sha256(&t->ca, hash) ||
-                    memcmp(hash, gal_root_sha256, sizeof(hash)) || !certificate_is_ca(&t->ca))
+                    memcmp(hash, gal_root_sha256, sizeof(hash)) ||
+                    mbedtls_x509_crt_get_ca_istrue(&t->ca) != 1)
                     rc = MBEDTLS_ERR_X509_BAD_INPUT_DATA;
             }
             mbedtls_ssl_conf_ca_chain(&t->conf, &t->ca, NULL);
@@ -232,8 +193,10 @@ int rtaa_tls_create(const rtaa_tls_config *c, rtaa_tls **out)
             rc = mbedtls_ssl_conf_own_cert(&t->conf, &t->certificate, &t->key);
         if (!rc)
             rc = mbedtls_ssl_setup(&t->ssl, &t->conf);
-        if (!rc && c->trust_policy == RTAA_TLS_CA_HOSTNAME)
-            rc = mbedtls_ssl_set_hostname(&t->ssl, c->hostname);
+        /* Pinned and GAL identities are not bound to a name: say so with NULL. */
+        if (!rc)
+            rc = mbedtls_ssl_set_hostname(
+                &t->ssl, c->trust_policy == RTAA_TLS_CA_HOSTNAME ? c->hostname : NULL);
         mbedtls_ssl_set_bio(&t->ssl, t, send_bytes, receive_bytes, NULL);
     }
     if (rc)
@@ -291,13 +254,6 @@ int rtaa_tls_handshake(rtaa_tls *t)
     int rc = mbedtls_ssl_handshake(&t->ssl);
     if (!rc)
     {
-        if (t->config.trust_policy != RTAA_TLS_CA_HOSTNAME &&
-            mbedtls_ssl_get_verify_result(&t->ssl) != 0)
-        {
-            t->last_error = MBEDTLS_ERR_X509_CERT_VERIFY_FAILED;
-            t->failed = true;
-            return RTAA_ESECURITY;
-        }
         t->ready = true;
         t->last_error = 0;
         return RTAA_OK;

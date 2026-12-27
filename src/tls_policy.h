@@ -10,7 +10,7 @@ static const uint8_t gal_root_sha256[32] = {
 
 static bool valid_tls_config(const rtaa_tls_config *c, bool *legacy_pin)
 {
-    if (!c || !c->memory.allocate || !c->memory.release || !c->random || !c->certificate ||
+    if (!c || !c->memory.allocate || !c->memory.release || !c->certificate ||
         !c->certificate_size || !c->private_key || !c->private_key_size)
         return false;
     *legacy_pin = c->trust_policy == RTAA_TLS_CA_HOSTNAME && c->peer_fingerprint && !c->ca &&
