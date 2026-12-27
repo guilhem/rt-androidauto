@@ -1661,6 +1661,20 @@ static void test_media_info(fixture *f)
     const uint8_t invalid_state[] = { 8, 5 };
     const uint8_t truncated[] = { 0x22, 4, 1 };
     const uint8_t short_title[] = { 0x0a, 4, 'a', 'b' };
+    /* Field number zero, a wrong type for the title and an unfinished length. */
+    const uint8_t bad_metadata[][3] = { { 0x02, 1, 'A' }, { 0x08, 1 }, { 0x0a, 0x80, 0x80 } };
+    const size_t bad_sizes[] = { 3, 2, 3 };
+    for (unsigned i = 0; i < 3; ++i)
+    {
+        r = create_media_info(f);
+        connect(f, r);
+        open_channel(f, r, 155);
+        assert(send_message(f, r, 155, 0x8003, bad_metadata[i], bad_sizes[i]) ==
+               RTAA_EPROTO);
+        assert(!f->metadata_updates && f->info_resets == 1);
+        rtaa_receiver_destroy(r);
+        peer_free(&f->server);
+    }
     for (unsigned i = 0; i < 5; ++i)
     {
         r = create_media_info(f);

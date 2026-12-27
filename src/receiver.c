@@ -707,7 +707,7 @@ static int media_metadata(rtaa_media_metadata *out, const uint8_t *data, size_t 
                 return RTAA_EPROTO;
             continue;
         }
-        if (wire != PB_WT_STRING || !pb_make_string_substream(&in, &text))
+        if (!tag || wire != PB_WT_STRING || !pb_make_string_substream(&in, &text))
             return RTAA_EPROTO;
         char *value = texts[tag - 1];
         size_t end = text.bytes_left;
